@@ -548,6 +548,17 @@ const initSchema = async () => {
   try {
     await db.run('ALTER TABLE photos ADD COLUMN hot_expires_at TEXT');
   } catch {}
+  // V4.16.0：精品图机制——审核端显式设置（前置条件：上传者勾选推荐意愿 is_hot=1），
+  // 首页轮播优先展示精品图，图库无精品图时回退综合热度最高作品
+  try {
+    await db.run('ALTER TABLE photos ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0');
+  } catch {}
+  try {
+    await db.run('ALTER TABLE photos ADD COLUMN featured_at TEXT');
+  } catch {}
+  await db.run(
+    'CREATE INDEX IF NOT EXISTS idx_photos_featured ON photos(is_featured, featured_at DESC)'
+  );
   // V4.12.0：昵称修改记录（PRD 4.4）——自然年内最多修改 3 次，高权限强制修改亦留痕
   await db.run(`CREATE TABLE IF NOT EXISTS nickname_changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

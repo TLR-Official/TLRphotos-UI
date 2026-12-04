@@ -200,12 +200,18 @@ export async function getPhotoDetail(id: string): Promise<{ success: boolean; da
 
 /**
  * 通过照片审核
+ * V4.16.0：可同步设为精品图（featured=true），后端校验上传者推荐意愿。
  * @param id 照片 id
+ * @param featured 是否同时设为精品图
  */
-export async function approvePhoto(id: string): Promise<{ success: boolean; message?: string }> {
+export async function approvePhoto(
+  id: string,
+  featured = false,
+): Promise<{ success: boolean; message?: string; code?: string }> {
   const response = await fetch(`${API_BASE}/photos/${id}/approve`, {
     method: 'PUT',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ featured }),
   });
   return response.json();
 }
@@ -280,6 +286,29 @@ export async function confirmPhotoHot(
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ days }),
+  });
+  return response.json();
+}
+
+/**
+ * 设置 / 取消精品图（V4.16.0）
+ * 仅已通过审核且上传者勾选推荐意愿的作品可设为精品图。
+ * @param id 照片 id
+ * @param featured true=设为精品图，false=取消
+ */
+export async function setPhotoFeatured(
+  id: string,
+  featured: boolean,
+): Promise<{
+  success: boolean;
+  message?: string;
+  code?: string;
+  data?: { is_featured: number; featured_at?: string | null };
+}> {
+  const response = await fetch(`${API_BASE}/photos/${id}/featured`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ featured }),
   });
   return response.json();
 }

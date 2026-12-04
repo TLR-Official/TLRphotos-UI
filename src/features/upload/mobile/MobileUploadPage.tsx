@@ -1042,11 +1042,11 @@ export function MobileUploadPage() {
                     onChange={(e) => setIsHot(e.target.checked)}
                     className="h-5 w-5 accent-blue-700"
                   />
-                  <span className="text-sm text-gray-700">愿意将图片上传为热门图片</span>
+                  <span className="text-sm text-gray-700">愿意将作品推荐为精品图</span>
                 </label>
                 <button
                   type="button"
-                  aria-label="热门推荐说明"
+                  aria-label="精品图推荐说明"
                   onClick={() => setHotSheetOpen(true)}
                   className="flex h-11 w-11 items-center justify-center rounded-full border border-gray-300 text-sm text-gray-500"
                 >
@@ -1247,14 +1247,14 @@ export function MobileUploadPage() {
         </div>
       </div>
 
-      {/* 热门意愿说明 Bottom Sheet */}
+      {/* 精品图推荐意愿说明 Bottom Sheet */}
       {hotSheetOpen && (
         <div className="fixed inset-0 z-40 flex items-end justify-center">
           <div className="absolute inset-0 bg-black/50" onClick={() => setHotSheetOpen(false)} />
           <div className="relative w-full max-w-md rounded-t-2xl bg-white px-6 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            <h3 className="text-base font-semibold text-gray-800">热门推荐意愿</h3>
+            <h3 className="text-base font-semibold text-gray-800">精品图推荐意愿</h3>
             <p className="mt-2 text-sm leading-6 text-gray-600">
-              勾选后，审核员将在审核时看到您的热门推荐意愿。该标记仅供审核参考，不代表作品一定会被推荐为热门。
+              勾选后，审核员可将该作品设为首页精品图；是否入选由审核员根据作品质量决定，未勾选的作品不会被设为精品图。
             </p>
             <button
               type="button"

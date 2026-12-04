@@ -130,7 +130,7 @@ export function PhotosPage() {
                     </p>
                   )}
                   {photo.is_hot === 1 && (
-                    <span className="inline-block mt-1 px-2 py-0.5 text-xs rounded border border-blue-200 bg-blue-50 text-blue-700">热门意愿</span>
+                    <span className="inline-block mt-1 px-2 py-0.5 text-xs rounded border border-blue-200 bg-blue-50 text-blue-700">精品图意愿</span>
                   )}
                   <p className="text-gray-400 text-xs mt-1">{new Date(photo.created_at).toLocaleString('zh-CN')}</p>
                 </div>

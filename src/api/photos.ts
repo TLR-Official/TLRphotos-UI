@@ -92,6 +92,16 @@ export async function getHotPhotos(limit = 12): Promise<ApiResponse<PhotoListIte
 }
 
 /**
+ * 获取首页精品图（V4.16.0）
+ * 后端优先返回审核端设置的精品图；图库暂无精品图时自动回退为综合热度最高的作品。
+ * @param limit - 返回数量，默认 6
+ * @returns ApiResponse<PhotoListItem[]>
+ */
+export async function getFeaturedPhotos(limit = 6): Promise<ApiResponse<PhotoListItem[]>> {
+  return request<PhotoListItem[]>(`/photos/featured?limit=${limit}`);
+}
+
+/**
  * 搜索照片
  * @param params - 搜索与排序参数
  * @returns ApiResponse<PhotoListItem[]>

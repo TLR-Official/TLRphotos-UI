@@ -211,7 +211,7 @@
 
 **GET** `/api/photos/hot`
 
-公开接口，返回管理端已确认（`is_hot_confirmed=1`）且已通过的按综合热度排序照片，用于首页轮播与推荐页。
+公开接口，返回管理端已确认（`is_hot_confirmed=1`）且已通过的按综合热度排序照片，用于热门推荐页；首页轮播请使用下方精品图接口。
 
 **查询参数**:
 | 参数 | 类型 | 说明 |
@@ -238,6 +238,40 @@
 ```
 
 > 排序规则：`views + likes * 3` 降序；标签为解析后的 JSON 数组，图片地址为后端代理 URL。
+
+### 获取首页精品图（V4.16.0）
+
+**GET** `/api/photos/featured`
+
+公开接口，用于首页轮播。优先返回审核端显式设置的精品图（`is_featured=1`，按 `featured_at` 倒序）；若图库暂无精品图，则自动回退为综合热度（`views + likes * 3`）最高的已通过照片，并在 `meta.fallback` 中标识。
+
+**查询参数**:
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| limit | number | 返回数量，默认 6，上限 30 |
+
+**响应**:
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "000001",
+      "title": "城市天际线",
+      "thumbnail_path": "/api/photos/image/000001/thumbnail",
+      "tags": ["宽体机", "夜拍"],
+      "views": 8932,
+      "likes": 1256,
+      "is_featured": 1,
+      "featured_at": "2026-12-04T12:00:00.000Z",
+      "created_at": "2024-05-15T18:30:00Z"
+    }
+  ],
+  "meta": { "fallback": false }
+}
+```
+
+> `meta.fallback=true` 表示当前图库没有精品图，`data` 为热度最高的作品；前端仍按普通轮播展示，`is_featured=1` 的幻灯片可标注「精品图」。
 
 ### 点赞照片
 
@@ -2320,6 +2354,12 @@ Authorization: Bearer <admin_token>
 - **reject**：请求体 `{ "reason": "驳回理由" }` 必填；`status→rejected` 并写入 `rejection_reason` + `reviewed_by` + `reviewed_at`
 - 仅 `pending` 状态可执行，重复审核返回 400「照片状态不是待审核」
 - 审核通过**不产生通知**；过审后的纠错请走下方召回接口
+- **V4.16.0 精品图**：`approve` 支持请求体 `{ "featured": true }` 在通过审核的同时设为精品图；若上传者未勾选推荐意愿（`is_hot≠1`）返回 400 `FEATURED_CONSENT_REQUIRED`，且照片保持待审核状态。未传 `featured` 或为 `false` 时按普通作品通过，并清空精品图标记
+
+**approve 请求体（可选）**:
+```json
+{ "featured": true }
+```
 
 **召回行为指引**：approve 每次执行都会刷新 `reviewed_at`，即重新起算静默召回窗口。审核通过后 `RECALL_WINDOW_MINUTES`（默认 3 分钟）内召回为**静默召回**（不通知所有者）；超窗召回必须填写原因并向所有者发送 `photo_recalled` 通知。已确认热门的作品不可召回。
 
@@ -2375,6 +2415,40 @@ Authorization: Bearer <admin_token>
   "data": { "is_hot_confirmed": 1, "hot_expires_at": "2026-12-14T15:00:00.000Z" }
 }
 ```
+
+### 设置 / 取消精品图（V4.16.0）
+
+**PUT** `/api/admin/photos/:id/featured`
+
+**鉴权**：`PHOTO_AUDIT_ROLES`（`super` / `zone_master` / `zone_auditor`）；分区审核员与分区总审核仅能操作本分区照片（跨区 403）。
+
+**前置条件**：照片必须已通过审核（`status=approved`）；设为精品图时还要求上传者在提交时勾选推荐意愿（`is_hot=1`）。
+
+**请求体**:
+```json
+{ "featured": true }
+```
+
+`featured=true` 写入 `is_featured=1` 与 `featured_at`（当前时间）；`featured=false` 置 0 并清空 `featured_at`。操作写入 `admin_logs`（`set_photo_featured` / `unset_photo_featured`）。
+
+**错误码**:
+| HTTP | code | 触发条件 |
+|------|------|----------|
+| 400 | `PHOTO_NOT_APPROVED` | 照片尚未通过审核 |
+| 400 | `FEATURED_CONSENT_REQUIRED` | 上传者未勾选精品图推荐意愿（`is_hot≠1`） |
+| 403 | — | 非本分区照片 |
+| 404 | — | 照片不存在 |
+
+**响应**:
+```json
+{
+  "success": true,
+  "message": "已设为精品图",
+  "data": { "is_featured": 1, "featured_at": "2026-12-04T12:00:00.000Z" }
+}
+```
+
+> 召回（`PUT /photos/:id/recall`）与驳回（`reject`）会同步清空精品图标记；首页精品图接口在无精品图时自动回退为热度最高作品。
 
 ### 删除已过审照片（V4.12.0）
 

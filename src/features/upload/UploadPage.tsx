@@ -921,8 +921,8 @@ export function UploadPage() {
                   className="mt-1"
                 />
                 <label htmlFor="hot-recommendation" className={`text-sm flex-1 text-gray-700`}>
-                  愿意将图片上传为热门图片
-                  <span className="block mt-0.5 text-xs text-gray-500">勾选后，审核员将在审核时看到您的热门推荐意愿</span>
+                  愿意将作品推荐为精品图
+                  <span className="block mt-0.5 text-xs text-gray-500">勾选后，审核员可将该作品设为首页精品图；未勾选的作品不会被设为精品图</span>
                 </label>
               </div>
 

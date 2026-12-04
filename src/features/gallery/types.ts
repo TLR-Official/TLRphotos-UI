@@ -19,6 +19,10 @@ export interface PhotoListItem {
   airline?: string | null;
   /** 热门意愿标记：1=上传者愿意推荐为热门 */
   is_hot?: number;
+  /** V4.16.0：精品图标记，1=审核端已设为首页精品图 */
+  is_featured?: number;
+  /** V4.16.0：设为精品图的时间（ISO，仅精品图接口返回） */
+  featured_at?: string | null;
   /** 分区（aviation / railway / automobile），用于详情页按分区展示字段名（B1） */
   category?: string | null;
   /** 结构化标签（V4.11：含拍摄时间/机型/车号/车型/线路/局段/车辆编号等分区字段） */

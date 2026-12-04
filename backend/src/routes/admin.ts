@@ -953,12 +953,33 @@ router.put('/photos/:id/approve', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
     return res.status(400).json({ success: false, message: '照片状态不是待审核' });
   }
 
+  // V4.16.0：审核通过时可同步设为精品图，但必须以上传者的推荐意愿为前提
+  const featuredRequested = req.body?.featured === true || req.body?.featured === 1 || req.body?.featured === '1';
+  if (featuredRequested && photo.is_hot !== 1) {
+    return res.status(400).json({
+      success: false,
+      code: 'FEATURED_CONSENT_REQUIRED',
+      message: '上传者未勾选精品图推荐意愿，不能设为精品图',
+    });
+  }
+
   // 通过审核时清除之前的驳回理由；V4.0.0：记录审核人与审核时间（供召回权限判定与"我的审核"列表）
+  const reviewedAt = new Date().toISOString();
   await db.run(
-    'UPDATE photos SET status = "approved", rejection_reason = NULL, reviewed_by = ?, reviewed_at = ? WHERE id = ?',
-    [req.admin.id, new Date().toISOString(), req.params.id]
+    `UPDATE photos SET status = "approved", rejection_reason = NULL, reviewed_by = ?, reviewed_at = ?,
+       is_featured = ?, featured_at = ? WHERE id = ?`,
+    [
+      req.admin.id,
+      reviewedAt,
+      featuredRequested ? 1 : 0,
+      featuredRequested ? reviewedAt : null,
+      req.params.id,
+    ]
   );
-  await logAdminAction(req.admin, 'approve_photo', 'photo', req.params.id, { title: photo.title });
+  await logAdminAction(req.admin, 'approve_photo', 'photo', req.params.id, {
+    title: photo.title,
+    featured: featuredRequested,
+  });
 
   res.json({ success: true, message: '审核通过' });
 });
@@ -998,7 +1019,7 @@ router.put('/photos/:id/reject', adminAuthMiddleware, requireRole(PHOTO_AUDIT_RO
 
   // 存储驳回理由，供上传者查看；V4.0.0：同样记录审核人与审核时间
   await db.run(
-    'UPDATE photos SET status = "rejected", rejection_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?',
+    'UPDATE photos SET status = "rejected", rejection_reason = ?, reviewed_by = ?, reviewed_at = ?, is_featured = 0, featured_at = NULL WHERE id = ?',
     [reason.trim(), req.admin.id, new Date().toISOString(), req.params.id]
   );
   await logAdminAction(req.admin, 'reject_photo', 'photo', req.params.id, { title: photo.title, reason });
@@ -1057,8 +1078,9 @@ router.put('/photos/:id/recall', adminAuthMiddleware, async (req, res) => {
 
   if (inWindow) {
     // 第一级：窗口内静默召回，仅回 pending 并清空审核留痕，不通知所有者
+    // V4.16.0：召回后作品不再公开展示，同步取消精品图标记
     await db.run(
-      'UPDATE photos SET status = "pending", reviewed_by = NULL, reviewed_at = NULL WHERE id = ?',
+      'UPDATE photos SET status = "pending", reviewed_by = NULL, reviewed_at = NULL, is_featured = 0, featured_at = NULL WHERE id = ?',
       req.params.id
     );
     await logAdminAction(req.admin, 'recall_photo', 'photo', req.params.id, {
@@ -1080,9 +1102,10 @@ router.put('/photos/:id/recall', adminAuthMiddleware, async (req, res) => {
   }
   const trimmedReason = String(reason).trim();
 
+  // V4.16.0：召回后作品回到待审核，同步取消精品图标记
   await db.run(
-    'UPDATE photos SET status = "pending", reviewed_by = NULL, reviewed_at = NULL WHERE id = ?',
-    req.params.id
+    'UPDATE photos SET status = "pending", reviewed_by = NULL, reviewed_at = NULL, is_featured = 0, featured_at = NULL WHERE id = ?',
+    [req.params.id]
   );
 
   if (photo.user_id) {
@@ -1170,6 +1193,70 @@ router.put('/photos/:id/hot', adminAuthMiddleware, async (req, res) => {
     success: true,
     message: `已确认为热门作品（${days} 天）`,
     data: { is_hot_confirmed: 1, hot_expires_at: expiresAt },
+  });
+});
+
+/**
+ * 设置 / 取消精品图（V4.16.0）。
+ * 精品图为审核端显式决策：仅已通过审核的作品可设置，
+ * 且上传者必须在提交时勾选推荐意愿（photos.is_hot=1），否则拒绝。
+ * 设置后写入 is_featured=1 与 featured_at，首页轮播优先展示；取消时置 0 并清空时间。
+ * @param id 照片 ID
+ * @body featured 布尔值，true=设为精品图，false=取消精品图
+ */
+router.put('/photos/:id/featured', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES), async (req, res) => {
+  if (!req.admin) {
+    return res.status(401).json({ success: false, message: '未授权' });
+  }
+
+  const { featured } = req.body ?? {};
+  if (typeof featured !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'featured 必须为布尔值' });
+  }
+
+  const photo = await db.get<any>('SELECT * FROM photos WHERE id = ?', [req.params.id]);
+  if (!photo) {
+    return res.status(404).json({ success: false, message: '照片不存在' });
+  }
+
+  // 分区权限校验：分区审核员与分区总审核仅能操作本分区照片
+  if (
+    (req.admin.role === 'zone_auditor' || req.admin.role === 'zone_master') &&
+    photo.category !== req.admin.zone
+  ) {
+    return res.status(403).json({ success: false, message: '该图片不是你所负责的分区' });
+  }
+
+  if (photo.status !== 'approved') {
+    return res.status(400).json({
+      success: false,
+      code: 'PHOTO_NOT_APPROVED',
+      message: '仅已通过审核的作品可设为精品图',
+    });
+  }
+
+  if (featured && photo.is_hot !== 1) {
+    return res.status(400).json({
+      success: false,
+      code: 'FEATURED_CONSENT_REQUIRED',
+      message: '上传者未勾选精品图推荐意愿，不能设为精品图',
+    });
+  }
+
+  const featuredAt = featured ? new Date().toISOString() : null;
+  await db.run('UPDATE photos SET is_featured = ?, featured_at = ? WHERE id = ?', [
+    featured ? 1 : 0,
+    featuredAt,
+    req.params.id,
+  ]);
+  await logAdminAction(req.admin, featured ? 'set_photo_featured' : 'unset_photo_featured', 'photo', req.params.id, {
+    title: photo.title,
+  });
+
+  res.json({
+    success: true,
+    message: featured ? '已设为精品图' : '已取消精品图',
+    data: { is_featured: featured ? 1 : 0, featured_at: featuredAt },
   });
 });
 

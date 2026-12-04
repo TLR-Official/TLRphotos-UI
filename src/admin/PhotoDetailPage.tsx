@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   Gavel,
   Trash2,
+  Star,
 } from 'lucide-react';
 import {
   getPhotoDetail,
@@ -36,6 +37,7 @@ import {
   assignPhoto,
   updatePhotoMeta,
   deleteAdminPhoto,
+  setPhotoFeatured,
 } from './api';
 import type { AdminPhotoDetail, AdminUser } from './types';
 import { CachedImage } from '../components/CachedImage';
@@ -75,6 +77,9 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
   // V4.12.0：热门时长（天，PRD 4.2 白名单）与审核端删除状态
   const [hotDays, setHotDays] = useState(30);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  // V4.16.0：精品图——审核通过时同步设置（仅上传者勾选意愿时可选）、已过审作品的精品图切换
+  const [featuredOnApprove, setFeaturedOnApprove] = useState(false);
+  const [featuredLoading, setFeaturedLoading] = useState(false);
   // 分配：候选审核员列表与选中项（仅 super/zone_master 加载）
   const [assignees, setAssignees] = useState<AdminUser[]>([]);
   const [assigneeId, setAssigneeId] = useState('');
@@ -222,7 +227,7 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
       setActionLoading(false);
       return;
     }
-    const result = await approvePhoto(id);
+    const result = await approvePhoto(id, featuredOnApprove);
     if (result.success) {
       navigate('/admin/photos');
     } else {
@@ -289,6 +294,30 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
       showNotice(result.message || '操作失败');
     }
     setHotLoading(false);
+  };
+
+  /** 设置 / 取消精品图（V4.16.0）：仅已过审且上传者勾选推荐意愿的作品可设为精品图 */
+  const handleToggleFeatured = async () => {
+    if (!id || !photo || featuredLoading) return;
+    const next = photo.is_featured !== 1;
+    if (next) {
+      if (photo.is_hot !== 1) {
+        showNotice('上传者未勾选精品图推荐意愿，不能设为精品图');
+        return;
+      }
+      if (!confirm('确认将该作品设为首页精品图？首页轮播将优先展示精品图。')) return;
+    } else if (!confirm('确认取消该作品的精品图标记？')) {
+      return;
+    }
+    setFeaturedLoading(true);
+    const result = await setPhotoFeatured(id, next);
+    if (result.success) {
+      showNotice(result.message || (next ? '已设为精品图' : '已取消精品图'));
+      await fetchDetail();
+    } else {
+      showNotice(result.message || '操作失败');
+    }
+    setFeaturedLoading(false);
   };
 
   /** 审核端删除已过审作品（V4.12.0，PRD 7.2）：两级确认后永久删除照片与 OSS 对象 */
@@ -377,6 +406,11 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
         </button>
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-bold text-gray-800">{photo.title}</h1>
+          {photo.is_featured === 1 && (
+            <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-50 text-amber-700 border-amber-200">
+              精品图
+            </span>
+          )}
           {photo.is_hot_confirmed === 1 && (
             <span className="px-2.5 py-1 rounded-full text-xs font-medium border bg-blue-50 text-blue-700 border-blue-200">
               已确认热门
@@ -529,7 +563,7 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
                 />
               )}
               {photo.is_hot === 1 && (
-                <p className="text-sm text-gray-600">用户热门意愿: 是</p>
+                <p className="text-sm text-gray-600">用户推荐意愿: 是（可作为精品图候选）</p>
               )}
               <LocationField
                 value={metaDraft as LocationDraft}
@@ -743,6 +777,23 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
                 </button>
               </div>
             )}
+            {/* 精品图：审核端显式设置/取消首页精品图（V4.16.0，前置条件为用户推荐意愿） */}
+            {photo.is_hot === 1 ? (
+              <button
+                onClick={() => void handleToggleFeatured()}
+                disabled={featuredLoading}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium border transition-colors disabled:opacity-50 ${
+                  photo.is_featured === 1
+                    ? 'border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700'
+                    : 'border-gray-300 bg-white hover:bg-gray-50 text-gray-700'
+                }`}
+              >
+                <Star className={`w-4 h-4 ${photo.is_featured === 1 ? 'fill-amber-500 text-amber-500' : ''}`} />
+                {featuredLoading ? '提交中...' : photo.is_featured === 1 ? '取消精品图' : '设为精品图'}
+              </button>
+            ) : (
+              <span className="text-xs text-gray-400">上传者未勾选推荐意愿，不可设为精品图</span>
+            )}
             {/* 审核端删除：仅已过审作品可删（PRD 7.2），两级确认 */}
             <button
               onClick={() => void handleDeletePhoto()}
@@ -759,10 +810,27 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
       {/* 底部操作栏 */}
       {photo.status === 'pending' && (
         <div className="sticky bottom-0 mt-8 py-4 bg-white border-t border-gray-200">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-500">
-              请仔细查看照片内容和元数据后再进行审核操作
-            </p>
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-sm text-gray-500">
+                请仔细查看照片内容和元数据后再进行审核操作
+              </p>
+              {/* V4.16.0：审核通过时可同步设为精品图，仅上传者勾选推荐意愿时可选 */}
+              {photo.is_hot === 1 ? (
+                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={featuredOnApprove}
+                    onChange={(e) => setFeaturedOnApprove(e.target.checked)}
+                    disabled={actionLoading}
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  通过时设为首页精品图
+                </label>
+              ) : (
+                <p className="text-xs text-gray-400">上传者未勾选推荐意愿，不可设为精品图</p>
+              )}
+            </div>
             <div className="flex gap-3">
               <button
                 onClick={() => setShowRejectModal(true)}

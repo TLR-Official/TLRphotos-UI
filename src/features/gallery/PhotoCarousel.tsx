@@ -1,6 +1,7 @@
 /**
  * 照片轮播图组件
- * 优先展示管理端已确认的热门作品（GET /photos/hot，按综合热度排序），无热门时回退到最新照片；
+ * V4.16.0：优先展示审核端设置的精品图（GET /photos/featured）；
+ * 图库暂无精品图时后端自动回退为综合热度最高的作品，接口不可用时回退到最新照片；
  * 支持自动播放、左右切换、指示点跳转，点击单张幻灯片跳转至对应照片详情页。
  * 移动端（≤768px）改为横滑 Snap 滚动卡片（不自动播放、无箭头/指示点），桌面端轮播逻辑不变。
  */
@@ -8,7 +9,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { PhotoListItem } from './types';
 import { usePhotos } from '../../shared/PhotosContext';
-import { getHotPhotos } from '../../api/photos';
+import { getFeaturedPhotos } from '../../api/photos';
 import { useIsMobile } from '../../shared/useIsMobile';
 import { CachedImage } from '../../components/CachedImage';
 
@@ -39,6 +40,11 @@ function CarouselSlide({ photo, isActive, onClick }: Omit<CarouselSlideProps, 't
           className="h-full w-full object-cover"
         />
         <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
+          {photo.is_featured === 1 && (
+            <span className="mb-2 inline-flex items-center rounded-full bg-amber-400/95 px-3 py-1 text-xs font-semibold text-amber-950">
+              精品图
+            </span>
+          )}
           <h2 className="text-2xl font-bold text-white mb-2 drop-shadow-lg" style={{ color: 'white' }}>{photo.title}</h2>
           <div className="flex flex-wrap items-center gap-2">
             {photo.tags.map((tag) => (
@@ -68,25 +74,25 @@ export function PhotoCarousel() {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const { photos, isLoading: isFallbackLoading } = usePhotos();
-  // 已确认热门照片：优先作为轮播内容；接口不可用或无热门时回退到最新照片
-  const [hotPhotos, setHotPhotos] = useState<PhotoListItem[]>([]);
-  const [isHotLoading, setIsHotLoading] = useState(true);
+  // 精品图：优先作为轮播内容；后端在无精品图时已回退为热度最高作品，接口不可用时回退到最新照片
+  const [featuredPhotos, setFeaturedPhotos] = useState<PhotoListItem[]>([]);
+  const [isFeaturedLoading, setIsFeaturedLoading] = useState(true);
   // currentIndex：当前激活的幻灯片索引
   const [currentIndex, setCurrentIndex] = useState(0);
   // isAutoPlaying：是否处于自动播放状态，用户手动操作后暂停
   const [isAutoPlaying, setIsAutoPlaying] = useState(true);
-  const isLoading = isHotLoading || (hotPhotos.length === 0 && isFallbackLoading);
-  // 优先展示管理端确认的热门作品（按综合热度排序），最多 6 张
-  const carouselPhotos = (hotPhotos.length > 0 ? hotPhotos : photos).slice(0, 6);
+  const isLoading = isFeaturedLoading || (featuredPhotos.length === 0 && isFallbackLoading);
+  // 优先展示精品图（无精品图时后端回退热度最高），最多 6 张
+  const carouselPhotos = (featuredPhotos.length > 0 ? featuredPhotos : photos).slice(0, 6);
 
-  /** 拉取已确认热门照片，失败时静默回退到最新照片轮播 */
+  /** 拉取精品图（含热度回退），失败时静默回退到最新照片轮播 */
   useEffect(() => {
-    getHotPhotos(6)
+    getFeaturedPhotos(6)
       .then((res) => {
-        setHotPhotos(res.success && res.data ? res.data : []);
+        setFeaturedPhotos(res.success && res.data ? res.data : []);
       })
-      .catch(() => setHotPhotos([]))
-      .finally(() => setIsHotLoading(false));
+      .catch(() => setFeaturedPhotos([]))
+      .finally(() => setIsFeaturedLoading(false));
   }, []);
 
   // 照片数量减少时（如刷新数据）钳制当前索引到有效范围

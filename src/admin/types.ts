@@ -61,6 +61,8 @@ export interface AdminPhoto {
   category?: string | null;
   /** 热门意愿标记：1=上传者愿意推荐为热门 */
   is_hot?: number;
+  /** V4.16.0：精品图标记，1=审核端已设为首页精品图 */
+  is_featured?: number;
 }
 
 /** V4.10.0：审核端照片信息更新载荷（仅传需要修改的字段） */
@@ -120,6 +122,10 @@ export interface AdminPhotoDetail {
   airline?: string | null;
   /** 热门意愿标记：1=上传者愿意推荐为热门 */
   is_hot?: number;
+  /** V4.16.0：精品图标记，1=审核端已设为首页精品图（前置条件 is_hot=1） */
+  is_featured?: number;
+  /** V4.16.0：设为精品图的时间（ISO，取消后为 null） */
+  featured_at?: string | null;
   /** V4.0.0：管理员确认热门标记，1=已确认热门（确认后禁止召回） */
   is_hot_confirmed?: number;
   /** V4.12.0：热门到期时间（ISO，到期后每日作业自动取消热门标识） */

@@ -545,6 +545,59 @@ router.get('/hot', photoReadLimiter, async (req, res) => {
 });
 
 /**
+ * 首页精品图列表（V4.16.0）。
+ * 优先返回审核端显式设置的精品图（is_featured=1，按设置时间倒序）；
+ * 若图库暂无精品图，则回退为综合热度最高（浏览量 + 点赞数×3）的已通过照片，
+ * 保证首页展示位始终有内容。响应 meta.fallback 标识是否走了热度回退。
+ * @query limit 返回数量（默认 6，上限 30）
+ */
+router.get('/featured', photoReadLimiter, async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 6, 1), 30);
+    const columns =
+      'id, title, thumbnail_path, tags, structured_tags, width, height, category, created_at, views, likes, is_featured, featured_at';
+
+    let photos = await db.all(
+      `SELECT ${columns}
+       FROM photos
+       WHERE status = 'approved' AND is_featured = 1
+       ORDER BY featured_at DESC, created_at DESC, id DESC
+       LIMIT ?`,
+      [limit]
+    );
+    let fallback = false;
+    if (photos.length === 0) {
+      fallback = true;
+      photos = await db.all(
+        `SELECT ${columns}
+         FROM photos
+         WHERE status = 'approved'
+         ORDER BY (views + likes * 3) DESC, created_at DESC, id DESC
+         LIMIT ?`,
+        [limit]
+      );
+    }
+
+    const result = photos.map((photo: any) => {
+      let tags: string[] = [];
+      if (photo.tags) {
+        try {
+          tags = JSON.parse(photo.tags);
+        } catch {
+          tags = photo.tags.split(' ').filter(Boolean);
+        }
+      }
+      return { ...photo, tags, thumbnail_path: getProxyUrl(photo.thumbnail_path, photo.id) };
+    });
+
+    res.json({ success: true, data: result, meta: { fallback } });
+  } catch (error) {
+    console.error('Error fetching featured photos:', error);
+    res.status(500).json({ success: false, message: '获取精品图失败' });
+  }
+});
+
+/**
  * 获取照片详情。
  * 若携带有效 JWT，则可同时查看本人上传的未审核照片；
  * 否则仅返回已审核照片。访问后自动累加浏览量并附带上传者信息。
