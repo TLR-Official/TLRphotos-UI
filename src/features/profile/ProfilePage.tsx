@@ -10,6 +10,7 @@ import { useUser } from '../../shared/UserContext';
 import { uploadAvatar, changePassword, getUserStats, getMyPhotos, updateUser, sendEmailCode, bindEmail } from '../../api/auth';
 import { useHumanVerification } from '../../shared/useHumanVerification';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../../components/TurnstileWidget';
+import { HUMAN_VERIFICATION_ENABLED } from '../../shared/humanVerification';
 import type { User, UserStats, MyPhoto } from '../../api/auth';
 import { getCacheStats, clearCache, formatBytes, type CacheStats } from '../../utils/imageCache';
 import { CachedImage } from '../../components/CachedImage';
@@ -195,9 +196,10 @@ export function ProfilePage() {
     return () => clearInterval(timer);
   }, [emailModalCooldown > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 弹窗打开后 Turnstile 令牌就绪即自动发送一次验证码
+  // 弹窗打开后 Turnstile 令牌就绪即自动发送一次验证码（临时撤销人机验证时打开即发）
   useEffect(() => {
-    if (!emailModalOpen || !emailModalToken || emailModalAutoSentRef.current) return;
+    if (!emailModalOpen || emailModalAutoSentRef.current) return;
+    if (HUMAN_VERIFICATION_ENABLED && !emailModalToken) return;
     emailModalAutoSentRef.current = true;
     void handleSendEmailModalCode();
   }, [emailModalOpen, emailModalToken]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,16 +228,20 @@ export function ProfilePage() {
       setEmailModalError('请输入正确的邮箱地址');
       return;
     }
-    if (!emailModalToken) {
+    if (HUMAN_VERIFICATION_ENABLED && !emailModalToken) {
       setEmailModalError('安全验证未就绪，请稍候');
       return;
     }
     setEmailModalSending(true);
-    const res = await sendEmailCode(addr, 'bind_email', emailModalToken);
+    const res = await sendEmailCode(
+      addr,
+      'bind_email',
+      HUMAN_VERIFICATION_ENABLED ? emailModalToken : undefined,
+    );
     setEmailModalSending(false);
     // Turnstile 令牌一次性：发送后重置挑战，确认绑定需新令牌
     setEmailModalToken('');
-    emailModalTurnstileRef.current?.reset();
+    if (HUMAN_VERIFICATION_ENABLED) emailModalTurnstileRef.current?.reset();
     if (res.success && res.data) {
       setEmailModalCooldown(res.data.cooldown || 60);
       setEmailModalInfo(`验证码已发送至 ${res.data.target}，10 分钟内有效`);
@@ -256,11 +262,15 @@ export function ProfilePage() {
       setEmailModalError('请输入 6 位验证码');
       return;
     }
-    if (!emailModalToken) {
+    if (HUMAN_VERIFICATION_ENABLED && !emailModalToken) {
       setEmailModalError('请先完成安全验证');
       return;
     }
-    const res = await bindEmail(addr, emailModalCode, emailModalToken);
+    const res = await bindEmail(
+      addr,
+      emailModalCode,
+      HUMAN_VERIFICATION_ENABLED ? emailModalToken : '',
+    );
     if (res.success) {
       setEmailModalOpen(false);
       setEmailModalCooldown(0);
@@ -271,7 +281,7 @@ export function ProfilePage() {
       setEmailModalError(res.message || '更换邮箱失败，请稍后再试');
       // 令牌已消费：重置挑战以便用户重试
       setEmailModalToken('');
-      emailModalTurnstileRef.current?.reset();
+      if (HUMAN_VERIFICATION_ENABLED) emailModalTurnstileRef.current?.reset();
     }
   };
 
@@ -623,10 +633,16 @@ export function ProfilePage() {
                 />
                 <button
                   type="button"
-                  disabled={emailModalCooldown > 0 || emailModalSending || !emailModalToken}
+                  disabled={
+                    emailModalCooldown > 0 ||
+                    emailModalSending ||
+                    (HUMAN_VERIFICATION_ENABLED && !emailModalToken)
+                  }
                   onClick={handleSendEmailModalCode}
                   className={`flex-shrink-0 px-4 max-md:h-12 rounded-lg text-sm font-medium transition-all ${
-                    emailModalCooldown > 0 || emailModalSending || !emailModalToken
+                    emailModalCooldown > 0 ||
+                    emailModalSending ||
+                    (HUMAN_VERIFICATION_ENABLED && !emailModalToken)
                       ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
                       : 'bg-blue-700 text-white hover:bg-blue-800'
                   }`}
@@ -639,15 +655,17 @@ export function ProfilePage() {
                 </button>
               </div>
 
-              {/* 人机验证（打开后自动通过即触发发码） */}
-              <TurnstileWidget
-                ref={emailModalTurnstileRef}
-                action="login"
-                theme="light"
-                onSuccess={setEmailModalToken}
-                onExpire={() => setEmailModalToken('')}
-                onError={() => setEmailModalToken('')}
-              />
+              {/* 人机验证（打开后自动通过即触发发码；临时撤销期间不渲染） */}
+              {HUMAN_VERIFICATION_ENABLED && (
+                <TurnstileWidget
+                  ref={emailModalTurnstileRef}
+                  action="login"
+                  theme="light"
+                  onSuccess={setEmailModalToken}
+                  onExpire={() => setEmailModalToken('')}
+                  onError={() => setEmailModalToken('')}
+                />
+              )}
 
               {emailModalError && (
                 <p className="text-sm text-red-500">{emailModalError}</p>

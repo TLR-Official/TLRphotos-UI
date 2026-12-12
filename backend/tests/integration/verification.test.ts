@@ -8,7 +8,7 @@
  *              5. IP 绑定：IP 变更后验证状态立即失效
  */
 
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import path from 'path';
@@ -205,5 +205,44 @@ describe('tokens 绕过与验证状态生命周期', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.verified).toBe(false);
+  });
+});
+
+describe('人机验证临时撤销开关（V4.16.2）', () => {
+  afterEach(() => {
+    delete process.env.HUMAN_VERIFICATION_ENABLED;
+  });
+
+  it('HUMAN_VERIFICATION_ENABLED=off 时未携带令牌也可发送验证码并完成注册', async () => {
+    process.env.HUMAN_VERIFICATION_ENABLED = 'off';
+
+    // appGate 既不注入 tokens，也未配置 Turnstile：开关关闭后应直接放行
+    const email = `off-gate-${Date.now()}@example.com`;
+    const send = await request(appGate)
+      .post('/api/auth/email/code/send')
+      .send({ email, scene: 'register' });
+    expect(send.status).toBe(200);
+
+    const reg = await request(appGate)
+      .post('/api/auth/register')
+      .send({ email, password: 'Test123456', code: otpCapture.codes.get(email) });
+    expect(reg.status).toBe(201);
+  });
+
+  it('开关关闭时 ensureHumanVerified 直接放行，开关恢复后重新要求验证', async () => {
+    const { ensureHumanVerified, isHumanVerificationEnabled } = await import(
+      '../../src/services/verificationService'
+    );
+    const fakeReq = { body: {}, headers: {}, socket: {} } as any;
+
+    process.env.HUMAN_VERIFICATION_ENABLED = 'off';
+    expect(isHumanVerificationEnabled()).toBe(false);
+    await expect(ensureHumanVerified('user', 'no-such-user', fakeReq)).resolves.toBeNull();
+
+    delete process.env.HUMAN_VERIFICATION_ENABLED;
+    expect(isHumanVerificationEnabled()).toBe(true);
+    const denied = await ensureHumanVerified('user', 'no-such-user', fakeReq);
+    expect(denied?.status).toBe(403);
+    expect(denied?.payload.code).toBe('HUMAN_VERIFICATION_REQUIRED');
   });
 });

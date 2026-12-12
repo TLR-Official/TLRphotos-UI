@@ -72,6 +72,17 @@ export function getVerificationIp(req: express.Request): string {
 }
 
 /**
+ * 人机验证总开关（V4.16.2）。
+ * 默认开启；设置 HUMAN_VERIFICATION_ENABLED=off/false/0/disabled 时临时撤销，
+ * 所有 Turnstile 校验与 168h 验证门直接放行，便于 Cloudflare 故障或维护期间保底可用。
+ * 逐次读取环境变量，恢复时改回 on/删除该变量并重启后端即可。
+ */
+export function isHumanVerificationEnabled(): boolean {
+  const raw = (process.env.HUMAN_VERIFICATION_ENABLED ?? '').trim().toLowerCase();
+  return !(raw === 'off' || raw === 'false' || raw === '0' || raw === 'disabled');
+}
+
+/**
  * 测试绕过判断：仅测试环境（NODE_ENV=test）且 tokens 参数与 TEST_BYPASS_TOKEN 完全匹配。
  * 生产环境（含 NODE_ENV 未设置的 systemd 运行）恒为 false，绕过通道物理关闭。
  */
@@ -95,6 +106,11 @@ export async function verifyTurnstileToken(
   expectedAction: VerificationAction,
   clientIp: string
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  // 临时撤销期间直接放行，不要求前端携带令牌
+  if (!isHumanVerificationEnabled()) {
+    return { ok: true };
+  }
+
   const secret = process.env.TURNSTILE_SECRET;
   const hostnames = (process.env.TURNSTILE_HOSTNAMES ?? '')
     .split(',')
@@ -215,6 +231,10 @@ export async function ensureHumanVerified(
   subjectId: string,
   req: express.Request
 ): Promise<VerificationDenial | null> {
+  // 临时撤销期间跳过 168h 验证状态检查
+  if (!isHumanVerificationEnabled()) {
+    return null;
+  }
   if (isTestBypass(req.body?.tokens)) {
     return null;
   }

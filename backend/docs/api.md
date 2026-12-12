@@ -1617,6 +1617,7 @@ V4.1.2-beta.3 起联表返回 `reviewer_name`（原审核员用户名，仅 `sta
 - **登录/注册内联验证**：登录与注册在请求体内直接携带 `turnstile_token`，服务端 canonical siteverify 校验（success === true + action 匹配 + hostname 白名单）通过后方可继续；登录成功即建立 168h 验证状态
 - **其余高危操作**：请求被 403 拦截后，前端弹出 Turnstile 验证组件，完成挑战后调用 `POST /api/verification/verify`（管理端调 `/api/admin/verification/verify`）建立验证状态，再重试原操作
 - **测试绕过**：仅 `NODE_ENV=test` 且请求携带与 `TEST_BYPASS_TOKEN` 完全匹配的 `tokens` 参数时放行；生产环境该通道物理关闭
+- **临时撤销开关（V4.16.2）**：`HUMAN_VERIFICATION_ENABLED=off`（亦接受 `false` / `0` / `disabled`，逐请求读取）时，上述全部校验与 168h 验证门直接放行，请求无需携带 `turnstile_token`；恢复时改回 `on` 或删除该变量并重启后端。前端构建期开关 `VITE_HUMAN_VERIFICATION_ENABLED=false` 同步隐藏 Turnstile 组件，两者需配套切换
 
 ### 高危端点清单
 
@@ -3329,7 +3330,8 @@ episode（情节记忆）与 atomic_facts（原子事实），自动去重与矛
   "success": true,
   "data": {
     "amap_js_key": "your-amap-js-key",
-    "amap_security_code": "your-amap-security-code"
+    "amap_security_code": "your-amap-security-code",
+    "human_verification_enabled": true
   }
 }
 ```
@@ -3337,6 +3339,7 @@ episode（情节记忆）与 atomic_facts（原子事实），自动去重与矛
 **字段说明**:
 - `amap_js_key`：高德 Web 端 Key；未配置时为 `null`
 - `amap_security_code`：JS API 2.0 安全密钥（逆地理编码插件必需）；未配置时为 `null`
+- `human_verification_enabled`：人机验证是否启用（V4.16.2）；后端 `HUMAN_VERIFICATION_ENABLED=off` 时为 `false`，表示 Turnstile 校验已临时撤销
 
 **缓存**：`Cache-Control: public, max-age=300`（最长 5 分钟生效延迟，重启后端立即生效）。
 

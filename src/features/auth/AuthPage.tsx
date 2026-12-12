@@ -9,6 +9,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../../components/TurnstileWidget';
 import { useUser } from '../../shared/UserContext';
+import { HUMAN_VERIFICATION_ENABLED } from '../../shared/humanVerification';
 import { sendEmailCode, bindEmail, type LoginSuccessData } from '../../api/auth';
 import { useNavigate } from 'react-router-dom';
 
@@ -144,11 +145,16 @@ export function AuthPage() {
   const doSendLoginOtp = async (token: string) => {
     setOtpSending(true);
     setError('');
-    const res = await sendEmailCode(email.trim(), 'login', token);
+    // V4.16.2：临时撤销人机验证时不再要求令牌
+    const res = await sendEmailCode(
+      email.trim(),
+      'login',
+      HUMAN_VERIFICATION_ENABLED ? token : undefined,
+    );
     setOtpSending(false);
     // 令牌已消耗，重置挑战获取下一枚（供 60s 后重发使用）
     setOtpToken('');
-    otpTurnstileRef.current?.reset();
+    if (HUMAN_VERIFICATION_ENABLED) otpTurnstileRef.current?.reset();
     if (res.success && res.data) {
       setOtpCooldown(res.data.cooldown || 60);
       setMaskedTarget(res.data.target);
@@ -174,11 +180,16 @@ export function AuthPage() {
   const doSendBindCode = async (token: string) => {
     setBindSending(true);
     setError('');
-    const res = await sendEmailCode(newEmail.trim(), 'bind_email', token, bindTicket);
+    const res = await sendEmailCode(
+      newEmail.trim(),
+      'bind_email',
+      HUMAN_VERIFICATION_ENABLED ? token : undefined,
+      bindTicket,
+    );
     setBindSending(false);
     // 令牌已消耗，重置挑战获取确认步所需的下一枚
     setBindToken('');
-    bindTurnstileRef.current?.reset();
+    if (HUMAN_VERIFICATION_ENABLED) bindTurnstileRef.current?.reset();
     if (res.success && res.data) {
       setBindCooldown(res.data.cooldown || 60);
       setBindMasked(res.data.target);
@@ -205,11 +216,11 @@ export function AuthPage() {
       setError('请输入正确的邮箱地址');
       return;
     }
-    if (bindToken) {
-      void doSendBindCode(bindToken);
-    } else {
+    if (HUMAN_VERIFICATION_ENABLED && !bindToken) {
       pendingBindSendRef.current = true;
       setError('安全验证未完成，请稍候再试');
+    } else {
+      void doSendBindCode(bindToken);
     }
   };
 
@@ -221,16 +232,20 @@ export function AuthPage() {
       setError('请输入正确的邮箱地址');
       return;
     }
-    if (!regToken) {
+    if (HUMAN_VERIFICATION_ENABLED && !regToken) {
       setError('请先完成安全验证');
       return;
     }
     setRegSending(true);
-    const res = await sendEmailCode(email.trim(), 'register', regToken);
+    const res = await sendEmailCode(
+      email.trim(),
+      'register',
+      HUMAN_VERIFICATION_ENABLED ? regToken : undefined,
+    );
     setRegSending(false);
     // 令牌已消耗，重置挑战获取下一枚（注册提交仍需一枚有效令牌）
     setRegToken('');
-    regTurnstileRef.current?.reset();
+    if (HUMAN_VERIFICATION_ENABLED) regTurnstileRef.current?.reset();
     if (res.success && res.data) {
       setRegCooldown(res.data.cooldown || 60);
       setSuccessMsg(`验证码已发送至 ${res.data.target}，10 分钟内有效`);
@@ -299,13 +314,18 @@ export function AuthPage() {
         setError('请输入 6 位验证码');
         return;
       }
-      if (!bindToken) {
+      if (HUMAN_VERIFICATION_ENABLED && !bindToken) {
         setError('安全验证未完成，请稍候再试');
         return;
       }
       setIsLoading(true);
       try {
-        const res = await bindEmail(newEmail.trim(), bindCode, bindToken, bindTicket);
+        const res = await bindEmail(
+          newEmail.trim(),
+          bindCode,
+          HUMAN_VERIFICATION_ENABLED ? bindToken : '',
+          bindTicket,
+        );
         if (res.success && res.data && 'token' in res.data) {
           // 绑定即登录：持久化令牌后整页跳转，由 UserProvider 引导完成登录态初始化
           const data = res.data as LoginSuccessData;
@@ -340,7 +360,11 @@ export function AuthPage() {
       }
       setIsLoading(true);
       try {
-        const result = await login(email.trim(), password, loginToken || undefined);
+        const result = await login(
+          email.trim(),
+          password,
+          HUMAN_VERIFICATION_ENABLED ? loginToken || undefined : undefined,
+        );
         if (result.status === 'success') {
           navigate('/');
           return;
@@ -361,10 +385,15 @@ export function AuthPage() {
         // otp_required：进入第二段，等待 Turnstile 成功后自动发送验证码
         setLoginTicket(result.loginTicket);
         setStage('otp');
-        autoSendRef.current = true;
+        if (HUMAN_VERIFICATION_ENABLED) {
+          autoSendRef.current = true;
+        } else {
+          // 临时撤销人机验证：直接发送登录验证码，无需等待挑战
+          void doSendLoginOtp('');
+        }
         // 第一段令牌已消耗，重置挑战（返回第一段时需新令牌）
         setLoginToken('');
-        loginTurnstileRef.current?.reset();
+        if (HUMAN_VERIFICATION_ENABLED) loginTurnstileRef.current?.reset();
       } catch (err) {
         setError(err instanceof Error ? err.message : '登录失败');
         setLoginToken('');
@@ -395,7 +424,7 @@ export function AuthPage() {
         password,
         username.trim() || undefined,
         regCode,
-        regToken || undefined,
+        HUMAN_VERIFICATION_ENABLED ? regToken || undefined : undefined,
         inviteCode.trim() || undefined,
       );
       // 注册成功即登录
@@ -489,11 +518,11 @@ export function AuthPage() {
                     type="button"
                     disabled={otpCooldown > 0 || otpSending}
                     onClick={() => {
-                      if (!otpToken) {
+                      if (HUMAN_VERIFICATION_ENABLED && !otpToken) {
                         setError('安全验证未完成，请稍候再试');
                         return;
                       }
-                      void doSendLoginOtp(otpToken);
+                      void doSendLoginOtp(HUMAN_VERIFICATION_ENABLED ? otpToken : '');
                     }}
                     className={`text-sm font-medium transition-colors duration-300 ${
                       otpCooldown > 0 || otpSending
@@ -513,14 +542,16 @@ export function AuthPage() {
                 </div>
 
                 {/* 第二段 Turnstile：首枚令牌自动触发发送验证码，之后供重发使用 */}
-                <TurnstileWidget
-                  ref={otpTurnstileRef}
-                  action="login"
-                  theme="light"
-                  onSuccess={handleOtpTurnstileSuccess}
-                  onExpire={() => setOtpToken('')}
-                  onError={() => setOtpToken('')}
-                />
+                {HUMAN_VERIFICATION_ENABLED && (
+                  <TurnstileWidget
+                    ref={otpTurnstileRef}
+                    action="login"
+                    theme="light"
+                    onSuccess={handleOtpTurnstileSuccess}
+                    onExpire={() => setOtpToken('')}
+                    onError={() => setOtpToken('')}
+                  />
+                )}
               </>
             ) : isLogin && stage === 'bind' ? (
               /* 无邮箱账号：强制绑定邮箱段 */
@@ -584,14 +615,16 @@ export function AuthPage() {
                 )}
 
                 {/* 绑定段 Turnstile：供发码与确认各消耗一枚 */}
-                <TurnstileWidget
-                  ref={bindTurnstileRef}
-                  action="login"
-                  theme="light"
-                  onSuccess={handleBindTurnstileSuccess}
-                  onExpire={() => setBindToken('')}
-                  onError={() => setBindToken('')}
-                />
+                {HUMAN_VERIFICATION_ENABLED && (
+                  <TurnstileWidget
+                    ref={bindTurnstileRef}
+                    action="login"
+                    theme="light"
+                    onSuccess={handleBindTurnstileSuccess}
+                    onExpire={() => setBindToken('')}
+                    onError={() => setBindToken('')}
+                  />
+                )}
               </>
             ) : (
               <>
@@ -738,30 +771,32 @@ export function AuthPage() {
                 )}
 
                 {/* 人机验证（Turnstile）：登录第一段 / 注册各一枚，令牌一次性，通过后 7 天内同 IP 免重复验证 */}
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-gray-600">
-                    安全验证
-                  </label>
-                  {isLogin ? (
-                    <TurnstileWidget
-                      ref={loginTurnstileRef}
-                      action="login"
-                      theme="light"
-                      onSuccess={setLoginToken}
-                      onExpire={() => setLoginToken('')}
-                      onError={() => setLoginToken('')}
-                    />
-                  ) : (
-                    <TurnstileWidget
-                      ref={regTurnstileRef}
-                      action="register"
-                      theme="light"
-                      onSuccess={setRegToken}
-                      onExpire={() => setRegToken('')}
-                      onError={() => setRegToken('')}
-                    />
-                  )}
-                </div>
+                {HUMAN_VERIFICATION_ENABLED && (
+                  <div>
+                    <label className="mb-2 block text-sm font-medium text-gray-600">
+                      安全验证
+                    </label>
+                    {isLogin ? (
+                      <TurnstileWidget
+                        ref={loginTurnstileRef}
+                        action="login"
+                        theme="light"
+                        onSuccess={setLoginToken}
+                        onExpire={() => setLoginToken('')}
+                        onError={() => setLoginToken('')}
+                      />
+                    ) : (
+                      <TurnstileWidget
+                        ref={regTurnstileRef}
+                        action="register"
+                        theme="light"
+                        onSuccess={setRegToken}
+                        onExpire={() => setRegToken('')}
+                        onError={() => setRegToken('')}
+                      />
+                    )}
+                  </div>
+                )}
               </>
             )}
 

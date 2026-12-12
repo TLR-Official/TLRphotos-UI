@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { Lock, User } from 'lucide-react';
 import { login, setAdminToken } from './api';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../components/TurnstileWidget';
+import { HUMAN_VERIFICATION_ENABLED } from '../shared/humanVerification';
 
 /** LoginPage 组件 props */
 interface LoginPageProps {
@@ -36,7 +37,11 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     setError('');
     setLoading(true);
 
-    const result = await login(username.trim(), password, turnstileToken);
+    const result = await login(
+      username.trim(),
+      password,
+      HUMAN_VERIFICATION_ENABLED ? turnstileToken : '',
+    );
 
     if (result.success && result.token) {
       setAdminToken(result.token);
@@ -103,15 +108,17 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             </div>
           </div>
 
-          <TurnstileWidget
-            ref={turnstileRef}
-            action="admin_login"
-            theme="light"
-            onSuccess={setTurnstileToken}
-            onError={(msg) => setError(msg)}
-            onExpire={() => setTurnstileToken('')}
-            className="flex justify-center"
-          />
+          {HUMAN_VERIFICATION_ENABLED && (
+            <TurnstileWidget
+              ref={turnstileRef}
+              action="admin_login"
+              theme="light"
+              onSuccess={setTurnstileToken}
+              onError={(msg) => setError(msg)}
+              onExpire={() => setTurnstileToken('')}
+              className="flex justify-center"
+            />
+          )}
 
           {error && (
             <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-600 text-sm">
@@ -121,7 +128,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
 
           <button
             type="submit"
-            disabled={loading || !username || !password || !turnstileToken}
+            disabled={
+              loading || !username || !password || (HUMAN_VERIFICATION_ENABLED && !turnstileToken)
+            }
             className="w-full py-3 bg-gradient-to-r from-blue-700 to-blue-800 hover:from-blue-800 hover:to-blue-900 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors"
           >
             {loading ? '登录中...' : '登录'}
