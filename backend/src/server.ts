@@ -32,6 +32,8 @@ import newsRouter, { adminNewsRouter } from './routes/news';
 import usersRouter from './routes/users';
 import announcementsRouter, { adminAnnouncementsRouter } from './routes/announcements';
 import siteContentRouter, { adminSiteContentRouter } from './routes/siteContent';
+// 本地上传目录（头像等）：与 auth 路由 multer 写入目录共用同一常量
+import { UPLOADS_DIR } from './config/paths';
 // V4.10.1：公开配置（高德地图 Key 运行时下发，仅返回客户端公开凭证）
 import publicConfigRouter from './routes/publicConfig';
 import { commentArchiveService } from './services/commentArchiveService';
@@ -120,8 +122,9 @@ app.use('/api', siteContentRouter);
 app.use('/api/config', publicConfigRouter);
 
 // 静态资源：文章 Markdown 原文与上传文件目录
+// V4.16.1：头像上传目录修正为 backend/uploads（原 ../.. 指向仓库根目录，导致 /uploads 全部 404）
 app.use('/articles', express.static(path.join(__dirname, '../../articles')));
-app.use('/uploads', express.static(path.join(__dirname, '../../uploads')));
+app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 
 // 健康检查端点：用于负载均衡与监控探活
 app.get('/api/health', (req, res) => {

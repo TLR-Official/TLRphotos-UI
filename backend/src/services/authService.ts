@@ -372,24 +372,31 @@ export async function loadAuthUser(req: express.Request): Promise<{ user: User |
 
 /**
  * 更新用户资料（不含密码与邮箱）
+ * V4.16.1：改为按传入字段增量更新。此前整行 UPDATE 会把未传字段（尤其 avatar_url）
+ * 一律写为 NULL，导致「保存资料」或「仅更新头像」时头像/资料被互相清空。
  * @param userId 用户 ID
- * @param data 待更新字段集合
+ * @param data 待更新字段集合（仅更新显式传入且不为 undefined 的字段）
  * @returns 更新后的用户信息
  */
 export async function updateUser(userId: string, data: Partial<User>): Promise<User> {
-  const { username, avatar_url, bio, website, location, custom_fields } = data;
+  const assignable = ['username', 'avatar_url', 'bio', 'website', 'location', 'custom_fields'] as const;
+  const setClauses: string[] = [];
+  const params: unknown[] = [];
 
-  await db.run(
-    'UPDATE users SET username = ?, avatar_url = ?, bio = ?, website = ?, location = ?, custom_fields = ?, updated_at = ? WHERE id = ?',
-    username || null,
-    avatar_url || null,
-    bio || null,
-    website || null,
-    location || null,
-    custom_fields || null,
-    new Date().toISOString(),
-    userId
-  );
+  for (const field of assignable) {
+    const value = data[field];
+    if (value === undefined) continue;
+    // 空字符串统一落为 NULL，保持既有「清空字段」语义
+    const normalized = typeof value === 'string' && value.trim() === '' ? null : value;
+    setClauses.push(`${field} = ?`);
+    params.push(normalized);
+  }
+
+  if (setClauses.length > 0) {
+    setClauses.push('updated_at = ?');
+    params.push(new Date().toISOString(), userId);
+    await db.run(`UPDATE users SET ${setClauses.join(', ')} WHERE id = ?`, params);
+  }
 
   const updatedUser = await getUserById(userId);
   if (!updatedUser) {

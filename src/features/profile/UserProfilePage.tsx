@@ -11,6 +11,7 @@ import type { PhotoListItem } from '../gallery/types';
 import { formatDate } from '../../shared/utils';
 import { CachedImage } from '../../components/CachedImage';
 import { UserTitleBadge } from '../../shared/UserTitleBadge';
+import { resolveAvatarUrl } from '../../shared/avatarUrl';
 
 /**
  * 用户公开主页组件
@@ -110,7 +111,7 @@ export function UserProfilePage() {
               }`}>
                 {user.avatar_url ? (
                   <img
-                    src={user.avatar_url.startsWith('/') ? `/api${user.avatar_url}` : user.avatar_url}
+                    src={resolveAvatarUrl(user.avatar_url) ?? undefined}
                     alt={user.username}
                     className="w-full h-full object-cover"
                   />

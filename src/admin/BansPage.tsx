@@ -12,6 +12,7 @@ import { getUsers, getUserPenalties, penalizeUser, revokePenalty, submitAdminVer
 import { useHumanVerification } from '../shared/useHumanVerification';
 import { MobileReadOnlyNotice } from './MobileReadOnlyNotice';
 import { UserTitleBadge } from '../shared/UserTitleBadge';
+import { resolveAvatarUrl } from '../shared/avatarUrl';
 import type { User as SiteUser, Penalty, AdminUser } from './types';
 
 /** 期限下拉选项（天） */
@@ -304,7 +305,7 @@ export function BansPage({ currentAdmin }: { currentAdmin?: AdminUser | null }) 
                       className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 text-left transition-colors"
                     >
                       {u.avatar_url ? (
-                        <img src={u.avatar_url.startsWith('/') ? `/api${u.avatar_url}` : u.avatar_url} alt={u.username || ''} className="w-8 h-8 rounded-full object-cover" />
+                        <img src={resolveAvatarUrl(u.avatar_url) ?? undefined} alt={u.username || ''} className="w-8 h-8 rounded-full object-cover" />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white">
                           <User className="w-4 h-4" />
@@ -326,7 +327,7 @@ export function BansPage({ currentAdmin }: { currentAdmin?: AdminUser | null }) 
             {selected && (
               <div className="mt-4 p-3 rounded-lg bg-gray-50 flex items-center gap-3 flex-wrap">
                 {selected.avatar_url ? (
-                  <img src={selected.avatar_url.startsWith('/') ? `/api${selected.avatar_url}` : selected.avatar_url} alt={selected.username || ''} className="w-10 h-10 rounded-full object-cover" />
+                  <img src={resolveAvatarUrl(selected.avatar_url) ?? undefined} alt={selected.username || ''} className="w-10 h-10 rounded-full object-cover" />
                 ) : (
                   <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white">
                     <User className="w-5 h-5" />

@@ -20,6 +20,7 @@ import { getBoards } from '../../api/forum';
 import { CachedImage } from '../../components/CachedImage';
 import { formatDateOnly } from '../../shared/utils';
 import { UserTitleBadge } from '../../shared/UserTitleBadge';
+import { resolveAvatarUrl } from '../../shared/avatarUrl';
 
 /** 每页作品条数（后端上限 50） */
 const PHOTOS_PAGE_SIZE = 12;
@@ -189,7 +190,7 @@ export function PublicProfilePage() {
             <div className="w-24 h-24 rounded-full overflow-hidden flex-shrink-0 bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center">
               {profile.avatar_url ? (
                 <img
-                  src={profile.avatar_url.startsWith('/') ? `/api${profile.avatar_url}` : profile.avatar_url}
+                  src={resolveAvatarUrl(profile.avatar_url) ?? undefined}
                   alt={profile.username}
                   className="w-full h-full object-cover"
                 />

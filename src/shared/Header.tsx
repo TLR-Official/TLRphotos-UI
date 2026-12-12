@@ -9,6 +9,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { useUser } from './UserContext';
 import { UserTitleBadge } from './UserTitleBadge';
+import { resolveAvatarUrl } from './avatarUrl';
 import { getUnreadCount } from '../api/notifications';
 
 /**
@@ -184,7 +185,7 @@ export function Header() {
                 <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-br from-blue-600 to-blue-700 flex items-center justify-center group-hover:scale-105 transition-transform duration-200">
                   {user?.avatar_url ? (
                     <img
-                      src={user.avatar_url.startsWith('/') ? `/api${user.avatar_url}` : user.avatar_url}
+                      src={resolveAvatarUrl(user.avatar_url) ?? undefined}
                       alt={user.username || '用户'}
                       className="w-full h-full object-cover"
                     />

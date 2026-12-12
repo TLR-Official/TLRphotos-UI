@@ -14,6 +14,7 @@ import type { User, UserStats, MyPhoto } from '../../api/auth';
 import { getCacheStats, clearCache, formatBytes, type CacheStats } from '../../utils/imageCache';
 import { CachedImage } from '../../components/CachedImage';
 import { UserTitleBadge } from '../../shared/UserTitleBadge';
+import { resolveAvatarUrl } from '../../shared/avatarUrl';
 import {
   getPreferences,
   updatePreferences as updatePrefs,
@@ -110,7 +111,7 @@ function FieldRow({
  */
 export function ProfilePage() {
   const navigate = useNavigate();
-  const { user, isAuthenticated, updateUserInfo, refreshUser, token } = useUser();
+  const { user, isAuthenticated, refreshUser, token } = useUser();
   // V1.8.0：人机验证门（头像上传/资料修改/修改密码被 403 拦截时弹出）
   const { guard: verificationGuard, modal: verificationModal } = useHumanVerification();
   // viewMode：仪表盘 / 设置 两种顶层视图
@@ -123,6 +124,8 @@ export function ProfilePage() {
   const [formData, setFormData] = useState<Partial<User>>({});
   // avatarPreview：头像本地预览 DataURL
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  // avatarFile：待上传的头像文件（不依赖 DOM 查询，避免输入框未挂载 id 时上传被跳过）
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [passwordForm, setPasswordForm] = useState({
     oldPassword: '',
     newPassword: '',
@@ -418,13 +421,16 @@ export function ProfilePage() {
       const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
       if (!allowedTypes.includes(file.type)) {
         setErrors({ avatar: '只允许上传 JPG、PNG 或 WebP 格式的图片' });
+        e.target.value = '';
         return;
       }
       if (file.size > 5 * 1024 * 1024) {
         setErrors({ avatar: '图片大小不能超过 5MB' });
+        e.target.value = '';
         return;
       }
       setErrors((prev) => ({ ...prev, avatar: '' }));
+      setAvatarFile(file);
       const reader = new FileReader();
       reader.onload = (event) => {
         setAvatarPreview(event.target?.result as string);
@@ -460,17 +466,18 @@ export function ProfilePage() {
     setMessage('');
 
     try {
-      if (avatarPreview) {
-        const fileInput = document.getElementById('avatar-input') as HTMLInputElement;
-        if (fileInput.files?.[0]) {
-          const avatarFile = fileInput.files[0];
-          const result = await verificationGuard('avatar_upload', () => uploadAvatar(avatarFile));
-          if (result.success && result.data) {
-            await updateUserInfo({ avatar_url: result.data.avatar_url });
-          } else {
-            throw new Error(result.message || '上传头像失败');
-          }
+      // V4.16.1：头像上传成功即已写入 users.avatar_url，随后刷新用户状态；
+      // 随后的资料更新为增量更新，不会再清空头像字段。
+      if (avatarFile) {
+        const result = await verificationGuard('avatar_upload', () => uploadAvatar(avatarFile));
+        if (!result.success || !result.data) {
+          throw new Error(result.message || '上传头像失败');
         }
+        await refreshUser();
+        setAvatarPreview(null);
+        setAvatarFile(null);
+        const fileInput = document.getElementById('avatar-input') as HTMLInputElement | null;
+        if (fileInput) fileInput.value = '';
       }
 
       const updateData: Partial<User> = {
@@ -681,7 +688,7 @@ export function ProfilePage() {
                       <img src={avatarPreview} alt="头像预览" className="w-full h-full object-cover" />
                     ) : user?.avatar_url ? (
                       <img
-                        src={user.avatar_url.startsWith('/') ? `/api${user.avatar_url}` : user.avatar_url}
+                        src={resolveAvatarUrl(user.avatar_url) ?? undefined}
                         alt={user.username || '用户'}
                         className="w-full h-full object-cover"
                       />
@@ -693,6 +700,7 @@ export function ProfilePage() {
                   </div>
                   <label className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-gradient-to-r from-blue-700 to-blue-800 flex items-center justify-center cursor-pointer hover:opacity-80 transition-opacity">
                     <input
+                      id="avatar-input"
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       onChange={handleAvatarChange}

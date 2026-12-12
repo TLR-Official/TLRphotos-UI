@@ -44,6 +44,7 @@ import { CachedImage } from '../components/CachedImage';
 import { AuditToolkit } from './audit-tools';
 import { MobileReadOnlyNotice } from './MobileReadOnlyNotice';
 import { UserTitleBadge } from '../shared/UserTitleBadge';
+import { resolveAvatarUrl } from '../shared/avatarUrl';
 import { RegistrationField } from './audit-form/RegistrationField';
 import { isRegistrationDraftValid } from '../shared/registration';
 import { LocationField, type LocationDraft } from './audit-form/LocationField';
@@ -508,7 +509,7 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
             <div className="flex items-center gap-3">
               {photo.uploader_avatar ? (
                 <img
-                  src={photo.uploader_avatar.startsWith('/') ? `/api${photo.uploader_avatar}` : photo.uploader_avatar}
+                  src={resolveAvatarUrl(photo.uploader_avatar) ?? undefined}
                   alt={photo.uploader_name}
                   className="w-10 h-10 rounded-full object-cover"
                 />

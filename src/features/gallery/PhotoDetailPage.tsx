@@ -13,6 +13,7 @@ import { useState, useEffect } from 'react';
 import { Heart, Eye, Download } from 'lucide-react';
 import type { PhotoDetail } from './types';
 import { formatDate } from '../../shared/utils';
+import { resolveAvatarUrl } from '../../shared/avatarUrl';
 import { CachedImage } from '../../components/CachedImage';
 import { useHumanVerification } from '../../shared/useHumanVerification';
 import { useIsMobile, useIsTouch } from '../../shared/useIsMobile';
@@ -476,7 +477,7 @@ export function PhotoDetailPage() {
                 }`}>
                   {photo.uploader?.avatar_url ? (
                     <img
-                      src={photo.uploader.avatar_url.startsWith('/') ? `/api${photo.uploader.avatar_url}` : photo.uploader.avatar_url}
+                      src={resolveAvatarUrl(photo.uploader.avatar_url) ?? undefined}
                       alt={photo.uploader.username}
                       className="w-full h-full object-cover"
                     />

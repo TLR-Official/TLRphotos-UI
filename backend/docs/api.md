@@ -1392,6 +1392,8 @@ Authorization: Bearer <token>
 
 > **V4.12.0 昵称修改限制（PRD 4.4）**：`username` 与实际值不同即计为一次修改，滚动 365 天内最多 3 次；超限返回 `403 { code: "NICKNAME_CHANGE_LIMIT" }`。高权限强制修改走管理端 `PUT /api/admin/users/:id/username`，不受此限制。
 
+> **V4.16.1 增量更新**：本接口只更新请求体中显式提供的字段，未传字段保持原值。头像只能通过 `POST /api/auth/me/avatar` 修改；保存其他资料不会清空 `avatar_url`。
+
 **响应**:
 ```json
 {
@@ -1458,10 +1460,23 @@ avatar: <file> (JPG/PNG/WebP, 最大5MB)
   "success": true,
   "data": {
     "id": "user_1234567890123",
-    "avatar_url": "/uploads/abc123def456.jpg"
+    "avatar_url": "/uploads/avatar-1765000000000-<uuid>.png"
   }
 }
 ```
+
+> **V4.16.1 头像链路修复**：上传成功后立即写入 `users.avatar_url`，文件名含时间戳与 UUID（唯一，避免浏览器缓存旧头像）；静态资源由后端 `/uploads/` 提供，前端必须按站点根路径加载，**禁止拼接 `/api` 前缀**（nginx 已将 `/uploads/` 反代至后端）。被替换的旧头像文件会在新头像落库后异步删除。
+
+**错误码**:
+| HTTP | code | 触发条件 |
+|------|------|----------|
+| 400 | `AVATAR_UNSUPPORTED_TYPE` | MIME 不是 JPG/PNG/WebP |
+| 400 | `AVATAR_INVALID_IMAGE` | 文件内容无法被识别为有效图片（伪造 MIME） |
+| 400 | — | 未携带 avatar 文件 |
+| 401 | — | 未登录或令牌无效 |
+| 403 | `EMAIL_VERIFICATION_REQUIRED` | 邮箱未确权 |
+| 403 | `HUMAN_VERIFICATION_REQUIRED` | 未通过人机验证 |
+| 413 | `AVATAR_TOO_LARGE` | 文件超过 5MB |
 
 ### 我的作品列表（含审核状态，V4.1.2-beta.3 增补）
 

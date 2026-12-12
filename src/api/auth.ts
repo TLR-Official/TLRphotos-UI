@@ -436,6 +436,8 @@ export async function uploadAvatar(file: File): Promise<ApiResponse<UploadAvatar
   return request<UploadAvatarData>('/auth/me/avatar', {
     method: 'POST',
     body: formData,
+    // 头像最大 5MB，弱网下 10s 默认超时偏短，单独放宽到 30s
+    timeout: 30000,
   });
 }
 

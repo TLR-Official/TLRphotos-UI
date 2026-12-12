@@ -46,6 +46,8 @@ import { clearExpiredBan } from '../services/penaltyService';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import sharp from 'sharp';
+import { UPLOADS_DIR } from '../config/paths';
 import { getProxyUrl } from '../utils/url';
 import { createRateLimiter } from '../middleware/rateLimit';
 import { createConcurrencyGate } from '../middleware/loadGuard';
@@ -124,8 +126,24 @@ async function recordUserRegion(userId: string, req: express.Request): Promise<v
 }
 
 // 头像上传 multer 配置：磁盘存储 + 5MB 限制 + 仅允许 JPG/PNG/WebP
+// V4.16.1：磁盘存储使用带扩展名的唯一文件名（静态服务按扩展名返回正确 Content-Type），
+// 写入目录与 server.ts 的 /uploads 静态目录共用 UPLOADS_DIR，杜绝目录推导不一致。
+const AVATAR_EXT_BY_MIME: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+const avatarStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (_req, file, cb) => {
+    const ext = AVATAR_EXT_BY_MIME[file.mimetype] ?? '';
+    cb(null, `avatar-${Date.now()}-${crypto.randomUUID()}${ext}`);
+  },
+});
+
 const upload = multer({
-  dest: path.join(__dirname, '../../uploads/'),
+  storage: avatarStorage,
   limits: {
     fileSize: 5 * 1024 * 1024,
   },
@@ -140,6 +158,35 @@ const upload = multer({
 });
 
 /**
+ * 头像上传中间件：把 multer 的文件过大 / 类型不支持等错误统一转为 JSON 业务错误，
+ * 避免落到全局错误处理返回 500 或 HTML，前端可据此展示明确提示。
+ */
+const handleAvatarUpload = (req: any, res: any, next: any) => {
+  upload.single('avatar')(req, res, (err: any) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          success: false,
+          code: 'AVATAR_TOO_LARGE',
+          message: '头像图片不能超过 5MB，请压缩后重试',
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        code: 'AVATAR_UPLOAD_FAILED',
+        message: '头像上传失败，请重试',
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      code: 'AVATAR_UNSUPPORTED_TYPE',
+      message: err?.message || '只允许上传 JPG、PNG 或 WebP 格式的图片',
+    });
+  });
+};
+
+/**
  * 清理 multer 保存到磁盘的临时文件。
  * 头像上传成功路径会保留文件作为正式头像，仅在错误路径或 early return 时调用本函数清理残留临时文件。
  */
@@ -149,6 +196,20 @@ const cleanupTempFile = (req: any) => {
       if (err) console.error('Failed to cleanup temp file:', err);
     });
   }
+};
+
+/**
+ * 删除被替换的旧头像本地文件（仅处理 /uploads/ 下的相对路径，外部 URL 或默认头像忽略）。
+ * 失败不影响主流程，异步静默处理。
+ */
+const removeLocalAvatarFile = (avatarUrl?: string | null) => {
+  if (!avatarUrl || !avatarUrl.startsWith('/uploads/')) return;
+  const filename = path.basename(avatarUrl.slice('/uploads/'.length));
+  const filePath = path.join(UPLOADS_DIR, filename);
+  if (path.dirname(path.resolve(filePath)) !== path.resolve(UPLOADS_DIR)) return;
+  fs.promises.unlink(filePath).catch(() => {
+    // 旧文件不存在或已被清理时忽略
+  });
 };
 
 // ==================== 短期票据（login_ticket / bind_ticket，HMAC 签名） ====================
@@ -957,10 +1018,13 @@ router.put('/me/password', async (req, res) => {
 
 /**
  * 上传当前用户头像（V2.0.0：邮箱未确权账户拒绝并清理临时文件）。
- * 接收 multipart 文件，保存至本地 uploads 目录后写入用户记录，
- * 头像 URL 通过 /uploads 静态目录对外提供。
+ * 接收 multipart 文件，保存至 backend/uploads 后立即写入用户记录；
+ * 头像 URL 为 /uploads/<唯一文件名>，由 Express 静态目录对外提供。
+ * V4.16.1：修复静态目录推导错误导致的 404，并在成功后删除被替换的旧头像文件。
+ * @header Authorization Bearer Token
+ * @body avatar 图片文件（JPG/PNG/WebP，≤5MB）
  */
-router.post('/me/avatar', upload.single('avatar'), async (req, res) => {
+router.post('/me/avatar', handleAvatarUpload, async (req, res) => {
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -997,9 +1061,27 @@ router.post('/me/avatar', upload.single('avatar'), async (req, res) => {
       return res.status(400).json({ success: false, message: '请上传图片' });
     }
 
-    // 头像 URL 直接使用静态目录路径，前端通过 /uploads 访问
+    // 内容级校验：防止伪造 MIME 的非图片文件写入头像目录
+    try {
+      const meta = await sharp(req.file.path).metadata();
+      if (!meta.format || !['jpeg', 'png', 'webp'].includes(meta.format)) {
+        throw new Error('unsupported image format');
+      }
+    } catch {
+      cleanupTempFile(req);
+      return res.status(400).json({
+        success: false,
+        code: 'AVATAR_INVALID_IMAGE',
+        message: '图片内容无法识别，请上传有效的 JPG、PNG 或 WebP 图片',
+      });
+    }
+
+    const previousAvatarUrl = currentUser.avatar_url;
     const avatarUrl = `/uploads/${req.file.filename}`;
     const updatedUser = await updateAvatar(decoded.userId, avatarUrl);
+
+    // 新头像已持久化后再清理旧文件，避免失败时丢失原头像
+    removeLocalAvatarFile(previousAvatarUrl);
 
     res.json({
       success: true,
@@ -1011,7 +1093,7 @@ router.post('/me/avatar', upload.single('avatar'), async (req, res) => {
   } catch (error) {
     cleanupTempFile(req);
     console.error('Upload avatar error:', error);
-    res.status(500).json({ success: false, message: error instanceof Error ? error.message : '头像上传失败' });
+    res.status(500).json({ success: false, message: '头像上传失败，请稍后重试' });
   }
 });
 
