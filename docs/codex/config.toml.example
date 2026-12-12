@@ -1,0 +1,45 @@
+# Codex 全局配置示例（复制到 ~/.codex/config.toml 后按需修改）
+
+# 模型与审批：按订阅可用模型调整
+# model = "gpt-5.4"
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+# ---------------------------------------------------------------------------
+# 飞书 / Lark（替代 Trae 的 lark 插件）
+# 依赖：Node.js；首次使用前在飞书开放平台创建自建应用并开通所需权限。
+# 不要把 app id / secret 提交到仓库，本文件仅存放于 ~/.codex/。
+# ---------------------------------------------------------------------------
+[mcp_servers.lark]
+command = "npx"
+args = [
+  "-y", "@larksuiteoapi/lark-mcp", "mcp",
+  "-a", "cli_xxxxxxxxxxxx",
+  "-s", "xxxxxxxxxxxxxxxxxxxx"
+]
+# 如使用 OAuth 登录方式（浏览器授权），把上面 args 的后四个元素替换为 "--oauth"
+# 国际版 Lark 或自定义域名追加："-d", "https://open.larksuite.com"
+
+# ---------------------------------------------------------------------------
+# 浏览器自动化 / 网页检查（替代 Trae 的 Chrome、browseruse 能力）
+# 服务器无图形界面时必须加 --headless；--isolated 使用临时用户目录。
+# 需本机已安装 Chrome / Chromium。
+# ---------------------------------------------------------------------------
+[mcp_servers.chrome-devtools]
+command = "npx"
+args = ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated"]
+startup_timeout_sec = 30
+tool_timeout_sec = 120
+
+# ---------------------------------------------------------------------------
+# GitHub（可选）：推荐先用 gh CLI（gh auth login），需要 MCP 时再启用远端服务
+# ---------------------------------------------------------------------------
+# [mcp_servers.github]
+# url = "https://api.githubcopilot.com/mcp/"
+
+# ---------------------------------------------------------------------------
+# 子代理并发上限（可选）
+# ---------------------------------------------------------------------------
+# [agents]
+# max_threads = 4
+# max_depth = 1
