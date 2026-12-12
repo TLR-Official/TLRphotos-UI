@@ -188,6 +188,8 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-12 22:17 | [release] 版本号升级至 V4.16.5-beta — 修正 Codex 部署方式：Codex 运行在本地电脑，服务器不安装 | 全项目 |
+| 2026-12-12 22:17 | [docs] 修正 Codex 运行方式与清理服务器端安装 (V4.16.5-beta) — 明确 Codex 运行在用户本地电脑，通过 SSH / Remote-SSH 连接服务器仓库；`docs/codex/README.md` 安装步骤改为本地执行（本地 `~/.codex`、`~/.agents/skills`），服务器不安装 Codex CLI；已卸载服务器端 `@openai/codex`（验证 `command -v codex` 无输出）、删除本次创建的 `~/.codex` 与 `~/.agents/skills` 下的项目技能副本；`docs/handoff.md` 迁移决策同步更正；服务器仅提供代码与运行环境 | docs/codex/README.md、docs/handoff.md |
 | 2026-12-12 22:04 | [release] 版本号升级至 V4.16.4-beta — Trae 迁移至 Codex：新增根 AGENTS.md、项目技能、文档目录重构与交接摘要 | 全项目 |
 | 2026-12-12 22:04 | [docs] Trae→Codex 迁移落地 (V4.16.4-beta) — 新增仓库根 `AGENTS.md`（强制红线、前后端命令、版本四处同步与 Context 协议、协作偏好、当前运维状态、文档地图，6.9 KB < 32 KiB 上限）；文档目录重构：`docs/rules/`（3 份规则原文）、`docs/specs/`（12 套规格）、`docs/plans/`（24 份方案/PRD，含原 `docs/prd-*`），`.ai/context.md`、规则与规格内的 46 处路径引用及 `.gitignore` 同步更新，删除 `.trae`；新增 `.agents/skills/`：项目技能 `tlrphotos-release`（版本评估/四处同步/校验/提交推送）与 `tlrphotos-deploy`（前端 dist 发布/后端重启/健康检查/回滚），迁移通用技能 6 个（ponytail、frontend-skill、design-taste-frontend、minimalist-ui、high-end-visual-design、full-output-enforcement）；新增 `docs/codex/`（迁移说明、`AGENTS.global.md` 全局偏好模板、`config.toml.example` 含 Lark 官方 MCP 与 chrome-devtools MCP 配置）与 `docs/handoff.md` 会话交接摘要；服务器家目录已安装 `~/.codex/AGENTS.md`、`~/.codex/config.toml`，同步 `~/.agents/skills`（原有 30+ 技能副本 + 本次 8 个）；Trae 聊天历史与市场插件无法导入，替代方案见 `docs/codex/README.md` | AGENTS.md、.agents/skills/、docs/rules/、docs/specs/、docs/plans/、docs/codex/、docs/handoff.md、docs/codex/config.toml.example、docs/codex/AGENTS.global.md、.gitignore |
 | 2026-12-12 20:02 | [release] 版本号升级至 V4.16.3-beta — 发布最新版传图规则 PDF 并修复规则文件链接（原 `/docs/！.pdf` 不可访问） | 全项目 |

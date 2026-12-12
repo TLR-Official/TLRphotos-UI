@@ -49,7 +49,8 @@ TLRphotos 平台在线运行正常，当前版本 **V4.16.4-beta**，前端 `dis
 ## 6. 迁移决策记录
 
 - 迁移范围：全部（项目配置 + 全局偏好/技能 + 会话摘要 + 文档目录重构）。
-- Codex 使用方式：用户通过 SSH 远程连接本服务器，全局配置放服务器 `~/.codex`、`~/.agents`。
+- Codex 使用方式：Codex 运行在用户**本地电脑**，通过 SSH / Remote-SSH 连接服务器上的仓库；
+  全局配置（`~/.codex`、`~/.agents`）放本地，服务器不安装 Codex CLI（已卸载并验证）。
 - Trae 专属能力：尽量全部找替代（Lark MCP、Chrome DevTools MCP、内置 `$imagegen`、Python Office 库、`gh` CLI 等），
   对照表见 `docs/codex/README.md`。
 - 无法迁移：Trae 聊天历史、市场插件、平台内置工具；以本摘要与 `.ai/context.md` 替代。
