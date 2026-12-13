@@ -174,14 +174,19 @@ router.post('/threads/:id/like', requireVerifiedEmail, async (req, res) => {
     const thread = await db.get('SELECT id FROM forum_threads WHERE id = ?', [req.params.id]);
     if (!thread) return res.status(404).json({ success: false, message: '帖子不存在' });
 
-    await db.run(
+    // 幂等点赞：以「点赞明细是否真正新增」为准，而不是以帖子 UPDATE 的影响行数为准。
+    // 历史实现取的是 UPDATE forum_threads 的 changes（只要帖子存在就恒为 1），
+    // 导致同一用户重复点赞会不断虚增 like_count，且每次都返回 liked:true。
+    const inserted = await db.run(
       'INSERT OR IGNORE INTO thread_likes (thread_id, user_id) VALUES (?, ?)',
       [req.params.id, authUser.id]
     );
-    const result = await db.run('UPDATE forum_threads SET like_count = like_count + 1 WHERE id = ?', [req.params.id]);
-    const liked = (result.changes ?? 0) > 0;
+    const liked = (inserted.changes ?? 0) > 0;
+    if (liked) {
+      await db.run('UPDATE forum_threads SET like_count = like_count + 1 WHERE id = ?', [req.params.id]);
+    }
     const row = await db.get('SELECT like_count FROM forum_threads WHERE id = ?', [req.params.id]);
-    res.json({ success: true, data: { liked, like_count: row.like_count } });
+    res.json({ success: true, data: { liked: true, like_count: row.like_count } });
   } catch (e) {
     console.error('[Forum] like error:', e);
     res.status(500).json({ success: false, message: '点赞失败' });
@@ -193,8 +198,14 @@ router.delete('/threads/:id/like', requireVerifiedEmail, async (req, res) => {
   try {
     const { user: authUser } = await loadAuthUser(req);
     if (!authUser) return res.status(401).json({ success: false, message: '未登录' });
-    await db.run('DELETE FROM thread_likes WHERE thread_id = ? AND user_id = ?', [req.params.id, authUser.id]);
-    await db.run('UPDATE forum_threads SET like_count = MAX(0, like_count - 1) WHERE id = ?', [req.params.id]);
+    // 仅当确实删除了点赞明细时才递减计数，避免「取消从未点过的赞」把别人的计数扣掉
+    const removed = await db.run('DELETE FROM thread_likes WHERE thread_id = ? AND user_id = ?', [
+      req.params.id,
+      authUser.id,
+    ]);
+    if ((removed.changes ?? 0) > 0) {
+      await db.run('UPDATE forum_threads SET like_count = MAX(0, like_count - 1) WHERE id = ?', [req.params.id]);
+    }
     const row = await db.get('SELECT like_count FROM forum_threads WHERE id = ?', [req.params.id]);
     res.json({ success: true, data: { liked: false, like_count: row.like_count } });
   } catch (e) {

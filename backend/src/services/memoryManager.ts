@@ -210,6 +210,16 @@ class MemoryManager {
   }
 
   private performRelease(level: TriggerLevel, snap: MemorySnapshot) {
+    // 软触发去抖：必须在任何清理动作之前判断冷却窗口。
+    // 历史实现先执行 cleanupAllHolders + runGC，之后才检查 SOFT_COOLDOWN_MS，
+    // 导致 RSS ≥60% 期间每 30s 采样都会执行一次全量 Buffer 清理与 GC（冷却形同虚设），
+    // 且会误清理正在 processImage 中使用的上传 Buffer，造成上传 500。
+    if (level === 'soft') {
+      const now = Date.now();
+      if (now - this.lastSoftAt < SOFT_COOLDOWN_MS) return;
+      this.lastSoftAt = now;
+    }
+
     this.triggeredCount[level]++;
     console.log(
       `[MemoryManager] trigger=${level} ` +
@@ -223,13 +233,7 @@ class MemoryManager {
     this.cleanupAllHolders(level);
     this.runGC();
 
-    if (level === 'soft') {
-      // 软触发仅当距离上次至少一个 SOFT_COOLDOWN 后才真正做 GC
-      const now = Date.now();
-      if (now - this.lastSoftAt < SOFT_COOLDOWN_MS) return;
-      this.lastSoftAt = now;
-      return;
-    }
+    if (level === 'soft') return;
 
     // Level 2: medium - 额外清理 sharp/libvips 缓存 + 再跑一次 GC
     if (level === 'medium' || level === 'hard') {

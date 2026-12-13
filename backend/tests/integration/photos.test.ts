@@ -260,6 +260,10 @@ describe('V3.2.0 注册号与热门标记', () => {
     await db.run(insert, REG_PHOTO_ID, '注册号测试机', 'B-1234', 0, '["regtagx"]', now);
     await db.run(insert, HOT_PHOTO_ID, '热门意愿机', 'B-9999', 1, '["regtagx","hottagx"]', now);
     await db.run(insert, PLAIN_PHOTO_ID, '存量无注册号机', null, 0, '["hottagx"]', now);
+    // V4.16.8：/tags 引入 60s TTL 缓存，fixture 直接写库不会经过路由的失效钩子，
+    // 因此在此显式失效，保证本 describe 内读到的是插入后的真实数据。
+    const { invalidateTagsCache } = await import('../../src/services/tagsCache');
+    invalidateTagsCache();
   });
 
   it('航空分区 upload/complete 缺注册号返回 400 REGISTRATION_REQUIRED（先于 OSS 调用）', async () => {

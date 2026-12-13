@@ -89,7 +89,7 @@ export function CommentList({ subject, title = '评论', onTotalChange }: Commen
       {/* L1 发布器 */}
       <CommentComposer
         isAuthenticated={isAuthenticated}
-        onLogin={() => navigate('/login')}
+        onLogin={() => navigate('/auth')}
         onPublish={publishTopLevel}
       />
 

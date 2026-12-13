@@ -79,6 +79,12 @@ export async function checkPenaltyCap(userId: string, cap: PenaltyCap): Promise<
 /**
  * L3 限时封禁到期自愈：banned_at 与 banned_until 均非空且 banned_until 已过期时，
  * 清除 users 表封禁标记（永久封禁 banned_until 为空，不在此清除）。
+ *
+ * 注意：处罚落地时（routes/admin.ts 三级处罚）同时写了 `is_active = 0`，
+ * 因此到期自愈必须一并恢复 `is_active = 1`，否则用户解封后仍被登录流程判为
+ * “已被禁用”而无法登录（历史上限时封禁因此退化为永久封禁）。
+ * 该行为与管理员手动解封路径（admin.ts 撤销处罚）保持一致。
+ *
  * @returns 是否实际清除了封禁
  */
 export async function clearExpiredBan(userId: string): Promise<boolean> {
@@ -93,6 +99,9 @@ export async function clearExpiredBan(userId: string): Promise<boolean> {
   if (!Number.isFinite(untilMs) || untilMs > Date.now()) {
     return false;
   }
-  await db.run('UPDATE users SET banned_at = NULL, banned_until = NULL WHERE id = ?', [userId]);
+  await db.run(
+    'UPDATE users SET banned_at = NULL, banned_until = NULL, is_active = 1, updated_at = ? WHERE id = ? AND banned_until IS NOT NULL',
+    [new Date().toISOString(), userId]
+  );
   return true;
 }

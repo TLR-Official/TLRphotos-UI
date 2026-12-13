@@ -112,7 +112,7 @@ function FieldRow({
  */
 export function ProfilePage() {
   const navigate = useNavigate();
-  const { user, isAuthenticated, refreshUser, token } = useUser();
+  const { user, isAuthenticated, isLoading, refreshUser, token } = useUser();
   // V1.8.0：人机验证门（头像上传/资料修改/修改密码被 403 拦截时弹出）
   const { guard: verificationGuard, modal: verificationModal } = useHumanVerification();
   // viewMode：仪表盘 / 设置 两种顶层视图
@@ -158,7 +158,11 @@ export function ProfilePage() {
   const emailModalAutoSentRef = useRef(false);
 
   // 未登录跳转至登录页；已登录则用用户信息初始化表单
+  // 注意：必须等待会话恢复完成（isLoading=false）再判定未登录。
+  // UserContext 的 user 是异步恢复的，若首屏就按 isAuthenticated=false 跳转，
+  // 任何整页刷新 /profile 都会被踢到登录页（深链失效），属历史缺陷。
   useEffect(() => {
+    if (isLoading) return;
     if (!isAuthenticated) {
       navigate('/auth');
       return;
@@ -172,7 +176,7 @@ export function ProfilePage() {
         custom_fields: user.custom_fields || {},
       });
     }
-  }, [isAuthenticated, user, navigate]);
+  }, [isLoading, isAuthenticated, user, navigate]);
 
   // 加载用户统计数据
   useEffect(() => {

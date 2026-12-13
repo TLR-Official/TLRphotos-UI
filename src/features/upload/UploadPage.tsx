@@ -393,7 +393,13 @@ export function UploadPage() {
 
       const structuredTags = buildCategoryStructuredTags(category, categoryFields);
 
+      // 注意：exif 内含 location（EXIF GPS 拼成的 "纬度, 经度" 串），
+      // 必须先展开 exif 再写业务字段，否则会静默覆盖用户填写的「拍摄地点」
+      // （航空/汽车分区用机场或地名，被 GPS 坐标覆盖后入库与详情页都显示成坐标）。
+      const { location: _exifLocation, ...exifRest } = exif;
+
       const uploadMeta: any = {
+        ...exifRest,
         title: title.trim(),
         description: description.trim(),
         tags: selectedTags,
@@ -405,7 +411,6 @@ export function UploadPage() {
         location:
           category === 'railway' ? exif.location || '' : categoryFields.location.trim(),
         is_hot: isHot ? 1 : 0,
-        ...exif,
       };
 
       // 存在水印文字时附加水印配置（透明度由百分比转为 0~1 小数）

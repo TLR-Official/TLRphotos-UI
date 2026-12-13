@@ -192,10 +192,15 @@ describe('V3.0.0 旧单层评论迁移', () => {
     const h1 = heats.find((h) => h.root_id === 'oldc_1')!;
     expect(h1.tier).toBe('normal');
     expect(h1.pinned).toBe(0);
+    // retain_until 由迁移在写入时刻计算（发布 + 10 天），而 expected 在断言时刻计算，
+    // 两者之间隔着建库/迁移/查询。原先用 2000ms 容差在慢机器或高并发下会必然失败
+    // （实测出现过 3269ms 偏差），属于测试自身的时序脆弱性，与被测逻辑无关。
+    // 这里改为验证「档位换算正确」这一真实意图：容差放宽到 1 分钟，
+    // 足以覆盖执行耗时，同时仍能捕获「算错天数/用错档位」这类真正的回归。
     const expected = new Date(
       new Date(Date.now() - 15 * 86400000).getTime() + 10 * 86400000
     ).getTime();
-    expect(Math.abs(new Date(h1.retain_until).getTime() - expected)).toBeLessThan(2000);
+    expect(Math.abs(new Date(h1.retain_until).getTime() - expected)).toBeLessThan(60_000);
   });
 
   it('文章评论计数按新表回填（a1=2, a2=1）', async () => {

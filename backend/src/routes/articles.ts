@@ -10,6 +10,7 @@ import { db } from '../db';
 import path from 'path';
 import { requireVerifiedEmail } from '../middleware/requireVerifiedEmail';
 import { loadAuthUser } from '../services/authService';
+import { parsePhotoTags } from '../utils/photoTags';
 
 const router = express.Router();
 
@@ -69,7 +70,8 @@ router.get('/:id', async (req, res) => {
       success: true,
       data: {
         ...article,
-        tags: article.tags ? JSON.parse(article.tags) : [],
+        // 统一走 parsePhotoTags：兼容旧格式，且脏数据不会导致详情页 500
+        tags: parsePhotoTags(article.tags),
       },
     });
   } catch (error) {

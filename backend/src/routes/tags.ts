@@ -6,6 +6,7 @@
  */
 import express from 'express';
 import { tagsDb } from '../db/tagsDb';
+import { parseJsonStringArray } from '../utils/json';
 
 const router = express.Router();
 
@@ -47,8 +48,8 @@ router.get('/:categoryId', async (req, res) => {
         ...obj,
         attributes: attributes.map((attr: any) => ({
           ...attr,
-          // options JSON 字符串反序列化为数组，便于前端渲染
-          options: attr.options ? JSON.parse(attr.options) : [],
+          // options JSON 字符串反序列化为数组，便于前端渲染（脏数据退化为空数组，不抛异常）
+          options: parseJsonStringArray(attr.options),
         })),
       };
     }));
@@ -98,7 +99,7 @@ router.get('/:categoryId/objects/:objectId/attributes', async (req, res) => {
       success: true,
       data: attributes.map((attr: any) => ({
         ...attr,
-        options: attr.options ? JSON.parse(attr.options) : [],
+        options: parseJsonStringArray(attr.options),
       })),
     });
   } catch (error) {

@@ -481,7 +481,11 @@ export function MobileUploadPage() {
     const tagsList = selectedTags;
     const structuredTags = category ? buildCategoryStructuredTags(category, categoryFields) : {};
     const pos = watermarkPosToXY(watermark.posIndex);
+    // exif 内含 location（EXIF GPS 坐标串），必须先展开再写业务字段，
+    // 否则会覆盖用户填写/机场识别回填的「拍摄地点」
+    const { location: _exifLocation, ...exifRest } = exif;
     const meta: PhotoUploadMeta & Record<string, unknown> = {
+      ...exifRest,
       title: title.trim(),
       description: description.trim(),
       tags: tagsList,
@@ -490,7 +494,6 @@ export function MobileUploadPage() {
       registration_number: isRegistrationRequired ? trimmedRegistration : '',
       location: category === 'railway' ? exif.location || '' : categoryFields.location.trim(),
       is_hot: isHot ? 1 : 0,
-      ...exif,
       watermarkText: WATERMARK_TEXT,
       watermarkX: pos.x,
       watermarkY: pos.y,

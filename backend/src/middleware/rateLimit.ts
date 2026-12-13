@@ -70,7 +70,11 @@ export function createRateLimiter(options: RateLimitOptions) {
       sweep(now);
       lastSweep = now;
     }
-    const key = `${instanceId}:${req.baseUrl}${req.path}:${keyFn(req)}`;
+    // 限流桶键：instanceId 已为每个限速器实例提供唯一命名空间，因此无需再拼接路径。
+    // 历史实现曾拼接 `${req.baseUrl}${req.path}`，但 Express 默认大小写不敏感且忽略尾斜杠
+    // （/api/auth/login、/Login、/LOGIN、/login/ 命中同一路由），而 req.path 原文不同，
+    // 导致每次变换大小写或加尾斜杠都会落入新的计数桶，限流被单字符绕过。
+    const key = `${instanceId}:${keyFn(req)}`;
     let bucket = buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
       bucket = { count: 0, resetAt: now + windowMs };

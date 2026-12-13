@@ -32,6 +32,7 @@ import { deleteUserSessions } from '../services/cookieService';
 import { createNotification } from '../services/notificationService';
 import { PENALTY_CAPS } from '../services/penaltyService';
 import { deleteFromOSS } from '../services/ossService';
+import { invalidateTagsCache } from '../services/tagsCache';
 import { evaluateAlerts, takeMetricsSnapshot } from '../services/metricsService';
 import {
   verifyTurnstileToken,
@@ -981,6 +982,9 @@ router.put('/photos/:id/approve', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
     featured: featuredRequested,
   });
 
+  // 审核通过会改变已审核照片集合，失效标签缓存
+  invalidateTagsCache();
+
   res.json({ success: true, message: '审核通过' });
 });
 
@@ -1323,6 +1327,9 @@ router.delete('/photos/:id', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES)
     status: photo.status,
     objects: keys.length,
   });
+
+  // 删除照片会改变已审核集合（若原为 approved），失效标签缓存
+  invalidateTagsCache();
 
   res.json({ success: true, message: '照片已删除' });
 });

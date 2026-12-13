@@ -20,6 +20,7 @@ import {
 import { lookupAircraft } from '../services/aircraftLookupService';
 import { getProxyUrl, escapeLikePattern } from '../utils/url';
 import { parsePhotoTags } from '../utils/photoTags';
+import { getTagsCache, setTagsCache, invalidateTagsCache } from '../services/tagsCache';
 import { getOptionalUserId } from '../utils/optionalAuth';
 import { parsePagination } from '../utils/pagination';
 import { formatLocalDateTime } from '../utils/datetime';
@@ -310,9 +311,14 @@ router.get('/search', photoReadLimiter, async (req, res) => {
 
     // 关键词匹配：转义 LIKE 特殊字符防止用户输入干扰 SQL 通配符；注册号同步纳入关键词检索
     // V4.6.0：机型/所属航司也纳入关键词检索（如搜「777」「国航」可直接命中）
+    // 注意：SQLite 的 LIKE 默认没有转义字符，必须显式声明 ESCAPE '\'，
+    // 否则 escapeLikePattern 产生的 `\%` 会被解释为「字面反斜杠 + 通配符」，
+    // 导致含 % 或 _ 的关键词（如 100%、A_320）搜索结果恒为空。
     if (keyword) {
       const escapedKeyword = escapeLikePattern(String(keyword));
-      conditions.push('(title LIKE ? OR description LIKE ? OR UPPER(registration_number) LIKE ? OR aircraft_type LIKE ? OR airline LIKE ?)');
+      conditions.push(
+        "(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR UPPER(registration_number) LIKE ? ESCAPE '\\' OR aircraft_type LIKE ? ESCAPE '\\' OR airline LIKE ? ESCAPE '\\')"
+      );
       params.push(
         `%${escapedKeyword}%`,
         `%${escapedKeyword}%`,
@@ -326,7 +332,7 @@ router.get('/search', photoReadLimiter, async (req, res) => {
     if (registration) {
       const normalized = String(registration).trim().toUpperCase();
       if (normalized) {
-        conditions.push('UPPER(registration_number) LIKE ?');
+        conditions.push("UPPER(registration_number) LIKE ? ESCAPE '\\'");
         params.push(`%${escapeLikePattern(normalized)}%`);
       }
     }
@@ -342,7 +348,7 @@ router.get('/search', photoReadLimiter, async (req, res) => {
     if (tag) {
       const tagList = String(tag).split(',').map((t) => t.trim()).filter(Boolean);
       for (const tagName of tagList) {
-        conditions.push('(tags LIKE ? OR structured_tags LIKE ?)');
+        conditions.push("(tags LIKE ? ESCAPE '\\' OR structured_tags LIKE ? ESCAPE '\\')");
         const pattern = `%"${escapeLikePattern(tagName)}"%`;
         params.push(pattern, pattern);
       }
@@ -354,7 +360,7 @@ router.get('/search', photoReadLimiter, async (req, res) => {
       const attrKey = String(tag_key).trim();
       const attrValue = String(tag_value).trim();
       if (attrKey && attrValue) {
-        conditions.push('structured_tags LIKE ?');
+        conditions.push("structured_tags LIKE ? ESCAPE '\\'");
         params.push(`%"${escapeLikePattern(attrKey)}":"${escapeLikePattern(attrValue)}"%`);
       }
     }
@@ -376,8 +382,33 @@ router.get('/search', photoReadLimiter, async (req, res) => {
     const safeSortBy = validSortBy.includes(String(sortBy)) ? sortBy : 'created_at';
     const safeSortOrder = validSortOrder.includes(String(sortOrder)) ? sortOrder : 'desc';
 
+    // V4.16.8 性能修复：新增可选分页。
+    // 历史实现无 LIMIT，会把所有匹配的已审核照片一次性物化后返回 —— 画廊每次筛选
+    // 都全量重传（5000 张约 1.2~2MB/次，是单页 24 条的约 200 倍），同时抬高 Node 内存。
+    //
+    // 兼容性：**不传 page 时保持原行为（返回全部）**，避免破坏现有前端调用方与
+    // 第三方集成；传入 page 时才启用分页并额外返回 total。
+    const rawPage = req.query.page;
+    const paginated = rawPage !== undefined && rawPage !== '';
+    const pageNum = Math.max(1, parseInt(String(rawPage), 10) || 1);
+    const pageSizeNum = Math.min(48, Math.max(1, parseInt(String(req.query.page_size ?? req.query.pageSize ?? ''), 10) || 24));
+
     // V4.11（B3）：同秒并列时以 id 兜底，保证刷新/翻页顺序稳定
     query += ` ORDER BY ${safeSortBy} ${safeSortOrder}, id ${safeSortOrder}`;
+
+    let total: number | null = null;
+    if (paginated) {
+      // 计数与取页共用同一组条件参数（不含 LIMIT/OFFSET）。
+      // 直接复用条件片段拼接，避免对完整 SQL 做字符串切割（脆弱且易错）。
+      const whereClause = conditions.length > 0 ? ` AND ${conditions.join(' AND ')}` : '';
+      const countRow = await db.get<{ count: number }>(
+        `SELECT COUNT(*) as count FROM photos WHERE status = "approved"${whereClause}`,
+        params,
+      );
+      total = countRow?.count ?? 0;
+      query += ' LIMIT ? OFFSET ?';
+      params.push(pageSizeNum, (pageNum - 1) * pageSizeNum);
+    }
 
     const photos = await db.all(query, params);
 
@@ -396,6 +427,21 @@ router.get('/search', photoReadLimiter, async (req, res) => {
       return { ...photo, tags, thumbnail_path: thumbnailUrl };
     });
 
+    // 分页模式额外返回 meta，便于前端做「加载更多」；非分页模式保持原响应结构
+    if (paginated) {
+      res.json({
+        success: true,
+        data: result,
+        meta: {
+          page: pageNum,
+          page_size: pageSizeNum,
+          total,
+          has_more: (pageNum - 1) * pageSizeNum + result.length < (total ?? 0),
+        },
+      });
+      return;
+    }
+
     res.json({ success: true, data: result });
   } catch (error) {
     console.error('Error searching photos:', error);
@@ -408,9 +454,28 @@ router.get('/search', photoReadLimiter, async (req, res) => {
  * 默认返回去重并按字典序排序的标签数组（string[]，向后兼容）。
  * @query with_counts 传 '1' 时返回 [{ name, count }]，按照片数降序，供"大标签"检索筛选展示（V3.2.0）
  */
-router.get('/tags', async (req, res) => {
+/**
+ * 标签聚合结果的进程内 TTL 缓存见 services/tagsCache.ts（V4.16.8）。
+ * 原实现每次请求都全表拉取 tags 并在 Node 内聚合，且没有限速；
+ * 现改为 60s TTL + 写路径主动失效。
+ */
+
+/**
+ * 聚合查询所有已审核照片的标签集合。
+ * 默认返回去重并按字典序排序的标签数组（string[]，向后兼容）。
+ * @query with_counts 传 '1' 时返回 [{ name, count }]，按照片数降序，供"大标签"检索筛选展示（V3.2.0）
+ */
+router.get('/tags', photoReadLimiter, async (req, res) => {
   try {
     const withCounts = req.query.with_counts === '1' || req.query.with_counts === 'true';
+    const cacheKey = withCounts ? 'counts' : 'plain';
+
+    const cached = getTagsCache<unknown>(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      return res.json({ success: true, data: cached });
+    }
+
     const photos = await db.all('SELECT tags FROM photos WHERE status = "approved"');
 
     if (withCounts) {
@@ -424,6 +489,8 @@ router.get('/tags', async (req, res) => {
       const tags = Array.from(tagCounts.entries())
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+      setTagsCache(cacheKey, tags);
+      res.setHeader('X-Cache', 'MISS');
       return res.json({ success: true, data: tags });
     }
 
@@ -433,6 +500,8 @@ router.get('/tags', async (req, res) => {
     });
 
     const tags = Array.from(tagSet).sort();
+    setTagsCache(cacheKey, tags);
+    res.setHeader('X-Cache', 'MISS');
     res.json({ success: true, data: tags });
   } catch (error) {
     console.error('Error fetching tags:', error);
@@ -467,7 +536,7 @@ router.get('/', photoReadLimiter, async (req, res) => {
     if (tag) {
       const tagList = String(tag).split(',').map((t) => t.trim()).filter(Boolean);
       for (const tagName of tagList) {
-        baseQuery += ' AND (tags LIKE ? OR structured_tags LIKE ?)';
+        baseQuery += " AND (tags LIKE ? ESCAPE '\\' OR structured_tags LIKE ? ESCAPE '\\')";
         const pattern = `%"${escapeLikePattern(tagName)}"%`;
         params.push(pattern, pattern);
       }
@@ -477,7 +546,7 @@ router.get('/', photoReadLimiter, async (req, res) => {
       const attrKey = String(tag_key).trim();
       const attrValue = String(tag_value).trim();
       if (attrKey && attrValue) {
-        baseQuery += ' AND structured_tags LIKE ?';
+        baseQuery += " AND structured_tags LIKE ? ESCAPE '\\'";
         params.push(`%"${escapeLikePattern(attrKey)}":"${escapeLikePattern(attrValue)}"%`);
       }
     }
@@ -699,7 +768,8 @@ router.get('/:id', photoReadLimiter, async (req, res) => {
         // V4.13.0：异步处理派生图与状态（pending/processing 时前端回退原图并标注「处理中」）
         detail_url: photo.detail_key ? getProxyUrl(photo.detail_key, photo.id) : '',
         processing_status: photo.processing_status || 'done',
-        tags: photo.tags ? JSON.parse(photo.tags) : [],
+        // 统一走 parsePhotoTags：兼容旧版「空格分隔」格式，且脏数据不会抛异常导致整页 500
+        tags: parsePhotoTags(photo.tags),
         uploader,
         // 审核驳回理由，仅在 rejected 状态下非空
         rejection_reason: photo.rejection_reason || null,
@@ -874,7 +944,12 @@ router.get('/image/*', async (req: any, res) => {
     const key: string = req.params[0];
     let decodedKey = decodeURIComponent(key);
 
-    console.log('Proxy image request:', decodedKey);
+    // V4.16.8：图片代理是全站最高频接口，一页画廊就会触发几十次请求。
+    // 原实现在此处无条件 console.log，导致 journald 写放大（单页 50 行日志）。
+    // 改为仅在显式调试开关下输出，默认静默。
+    if (process.env.IMAGE_PROXY_DEBUG === '1') {
+      console.log('Proxy image request:', decodedKey);
+    }
 
     // V1.7.0：功能权限检查（仅登录态生效）
     // - 匿名访客：普通访问放行（公开浏览）；download=1 需登录（401）
@@ -976,6 +1051,32 @@ router.get('/image/*', async (req: any, res) => {
     const contentType = response.headers.get('content-type') || 'image/jpeg';
 
     res.setHeader('Content-Type', contentType);
+
+    // V4.16.8 性能修复：图片代理此前完全没有 Cache-Control，浏览器每次导航/刷新
+    // 都要重新请求 Node，Node 再回源 OSS（每张图 = presign + 一次 OSS GET + 流式转发）。
+    // 首页/画廊一次加载几十张图，ECS 出口带宽与连接数成为瓶颈。
+    //
+    // 缓存策略按「内容是否可变」区分：
+    // - 派生图（_thumb/_preview/_detail/_band 等，Key 由照片 ID + 版本后缀构成，内容不可变）
+    //   → 长缓存 immutable，浏览器与 CDN 可长期复用。
+    // - 原图 → 不设长缓存：审核状态/权限可能变化，且下载需登录，保持每次校验。
+    // 占位图与错误分支不设缓存，避免把「临时失败」固化下来。
+    if (!isDownload) {
+      const isDerived =
+        /_thumb\.|_preview\.|_detail\.|_band\./.test(decodedKey) || /\/thumb|preview|detail/.test(decodedKey);
+      if (isDerived) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        // 原图：允许浏览器短暂缓存，但必须回源校验（审核/权限可能变化）
+        res.setHeader('Cache-Control', 'private, max-age=300, must-revalidate');
+      }
+      // 透传上游 ETag，支持条件请求（304 时无需重新传输图片字节）
+      const etag = response.headers.get('etag');
+      if (etag) res.setHeader('ETag', etag);
+    } else {
+      // 下载走 Content-Disposition，不缓存，避免浏览器复用旧文件
+      res.setHeader('Cache-Control', 'no-store');
+    }
 
     // 支持下载模式：?download=1 时设置 Content-Disposition 触发浏览器保存到磁盘
     // 浏览器原生流式下载，无需前端 fetch blob 全量加载到内存，速度最快
@@ -1844,6 +1945,9 @@ router.delete('/:id', requireVerifiedEmail, async (req, res) => {
     // V4.13.0：清理异步处理任务，避免 Worker 继续处理已删除照片
     await db.run('DELETE FROM photo_tasks WHERE photo_id = ?', id);
     await db.run('DELETE FROM photos WHERE id = ?', id);
+
+    // 标签集合可能因此变化，失效缓存避免统计滞后
+    invalidateTagsCache();
 
     res.json({ success: true, message: '照片删除成功' });
   } catch (error) {

@@ -189,6 +189,9 @@ function AppRouterContent() {
               </Suspense>
             }
           />
+          {/* 兜底路由：未匹配的 URL 回到首页，避免只剩 Header/Footer 的白屏页面。
+              历史上 /login 这类错误链接会命中空路由，用户误以为站点故障。 */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
       </main>

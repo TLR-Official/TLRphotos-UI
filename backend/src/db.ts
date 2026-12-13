@@ -723,6 +723,30 @@ const initSchema = async () => {
     await db.run('CREATE INDEX IF NOT EXISTS idx_photos_user_status ON photos(user_id, status)');
     await db.run('CREATE INDEX IF NOT EXISTS idx_photos_created_at ON photos(created_at DESC)');
   } catch {}
+
+  // V4.16.8：补齐热点查询缺失的索引（均为幂等 CREATE INDEX IF NOT EXISTS，
+  // 不改变任何查询结果，仅降低扫描成本）。逐条对应实际 WHERE / ORDER BY：
+  //  - photos(status, category, created_at)：画廊按分区筛选后按时间排序
+  //    （原 category 无索引，需先扫全部 approved 再过滤）
+  //  - notifications(user_id, created_at)：通知列表按用户取最新（原索引不含 created_at，
+  //    排序需临时 B-TREE，用户通知越多越慢）
+  //  - comments(root_id, created_at)：单楼回复列表（原 idx_comments_root 无 created_at，
+  //    每楼一次临时排序，评论列表因此出现 N+1 式放大）
+  //  - forum_threads(author_id, created_at)：公开主页「某人的帖子」
+  //  - articles(type, published_at)：新闻/专栏按类型取最新
+  try {
+    await db.run(
+      'CREATE INDEX IF NOT EXISTS idx_photos_status_category_created ON photos(status, category, created_at DESC)'
+    );
+    await db.run(
+      'CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC)'
+    );
+    await db.run('CREATE INDEX IF NOT EXISTS idx_comments_root_created ON comments(root_id, created_at)');
+    await db.run(
+      'CREATE INDEX IF NOT EXISTS idx_forum_threads_author_created ON forum_threads(author_id, created_at DESC)'
+    );
+    await db.run('CREATE INDEX IF NOT EXISTS idx_articles_type_published ON articles(type, published_at DESC)');
+  } catch {} // 老库若缺某表/列，静默跳过，不阻断启动
   // V4.1.2-beta.3：结构化标签列（三层标签属性键值扁平 JSON）纳入正式迁移，
   // 历史环境为手工建列，缺失时会导致上传插入失败与第三层筛选不可用
   try {

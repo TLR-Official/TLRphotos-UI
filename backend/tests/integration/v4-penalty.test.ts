@@ -487,6 +487,59 @@ describe('L3 账号封禁（V4.1.0）', () => {
     expect(untilMs).toBeLessThan(before + 31 * 86400000);
     expect(new Date(create.body.data.expires_at).getTime()).toBe(untilMs);
   });
+
+  /**
+   * V4.16.8 修复回归：L3 限时封禁到期后必须同时恢复 is_active。
+   *
+   * 历史缺陷：clearExpiredBan 只清 banned_at / banned_until，未恢复 is_active。
+   * 而处罚落地时写了 is_active = 0，因此用户到期后仍被登录流程判为「已被禁用」，
+   * 限时封禁实际退化为永久封禁（收到「将自动解封」通知却永远登不上）。
+   */
+  it('L3 限时封禁到期后应恢复 is_active 并允许登录', async () => {
+    // 构造一个「限时封禁已过期」的用户：banned_at / banned_until 均在过去，且 is_active=0
+    const past = new Date(Date.now() - 3600_000).toISOString();
+    await db.run(
+      'UPDATE users SET banned_at = ?, banned_until = ?, is_active = 0 WHERE id = ?',
+      [past, past, USER_I],
+    );
+
+    const before = await db.get<any>('SELECT is_active FROM users WHERE id = ?', USER_I);
+    expect(before.is_active).toBe(0);
+
+    // 触发任意需鉴权接口，loadAuthUser 内部会调用 clearExpiredBan 自愈
+    const res = await request(app)
+      .get('/api/notifications/unread-count')
+      .set('Authorization', `Bearer ${tokens.get(USER_I)}`);
+    expect(res.status).toBe(200);
+
+    const after = await db.get<any>(
+      'SELECT banned_at, banned_until, is_active FROM users WHERE id = ?',
+      USER_I,
+    );
+    expect(after.banned_at).toBeNull();
+    expect(after.banned_until).toBeNull();
+    // 关键断言：is_active 必须恢复，否则限时封禁等于永久封禁
+    expect(after.is_active).toBe(1);
+  });
+
+  it('永久封禁（banned_until 为空）到期自愈不得误放行', async () => {
+    const past = new Date(Date.now() - 3600_000).toISOString();
+    // 永久封禁：banned_until 为 NULL，banned_at 有值
+    await db.run(
+      'UPDATE users SET banned_at = ?, banned_until = NULL, is_active = 0 WHERE id = ?',
+      [past, USER_I],
+    );
+
+    const res = await request(app)
+      .get('/api/notifications/unread-count')
+      .set('Authorization', `Bearer ${tokens.get(USER_I)}`);
+    expect(res.status).toBe(401);
+
+    const after = await db.get<any>('SELECT banned_at, is_active FROM users WHERE id = ?', USER_I);
+    // 永久封禁不应被自愈清除
+    expect(after.banned_at).toBeTruthy();
+    expect(after.is_active).toBe(0);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

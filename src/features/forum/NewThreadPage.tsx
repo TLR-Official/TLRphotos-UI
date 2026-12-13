@@ -25,7 +25,7 @@ const CONTENT_MAX = 20000;
 export function NewThreadPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { isAuthenticated } = useUser();
+  const { isAuthenticated, isLoading } = useUser();
   const { guard, modal } = useHumanVerification({ title: '发帖验证' });
   const isMobile = useIsMobile();
   const [boards, setBoards] = useState<Board[]>([]);
@@ -39,6 +39,8 @@ export function NewThreadPage() {
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    // 等待会话恢复完成再判定未登录，避免整页刷新时被误踢到登录页
+    if (isLoading) return;
     if (!isAuthenticated) navigate('/auth');
     getBoards().then((r) => {
       if (r.success && r.data) {
@@ -46,7 +48,7 @@ export function NewThreadPage() {
         if (!boardId && r.data.length > 0) setBoardId(r.data[0].id);
       }
     });
-  }, [isAuthenticated]);
+  }, [isLoading, isAuthenticated]);
 
   /** 在光标处包裹/插入 Markdown 语法（移动端工具栏），插入后光标落于内容末尾 */
   const insertMarkdown = (before: string, after = '', placeholder = '') => {

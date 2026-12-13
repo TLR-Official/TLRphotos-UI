@@ -11,7 +11,6 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import {
   register,
-  verifyToken,
   getUserById,
   updateUser,
   changePassword,
@@ -822,6 +821,33 @@ router.post('/email/bind', authLimiter, async (req, res) => {
 });
 
 /**
+ * /me 系列路由的统一认证入口。
+ *
+ * 历史问题：`GET /me`、`PUT /me`、`PUT /me/password`、`POST /me/avatar`、
+ * `GET /me/photos` 五处各自内联「取 Authorization → verifyToken → getUserById」，
+ * 只判断用户是否存在，**不检查 banned_at / is_active**。而管理端封禁时只删除
+ * 「记住我」会话，不撤销已签发的 JWT（最长 24h 有效），导致被封禁用户仍可
+ * 修改昵称/简介/密码、上传头像、读取自己的作品列表，封禁效果被明显削弱。
+ *
+ * 本函数复用 loadAuthUser（含封禁/禁用判定与限时封禁到期自愈），
+ * 保证这五个接口与其它需鉴权接口的判定口径完全一致。
+ *
+ * @returns 认证通过返回用户对象；失败时已向客户端写入响应并返回 null
+ */
+async function requireMeUser(req: express.Request, res: express.Response) {
+  const { user, error } = await loadAuthUser(req);
+  if (error) {
+    res.status(error.status).json({ success: false, message: error.message, code: error.code });
+    return null;
+  }
+  if (!user) {
+    res.status(401).json({ success: false, message: '未授权' });
+    return null;
+  }
+  return user;
+}
+
+/**
  * 获取当前登录用户信息。
  * 校验 Bearer Token 后返回用户完整资料；若携带 x-session-token 则同步刷新会话活跃时间。
  * @header Authorization Bearer Token
@@ -829,23 +855,9 @@ router.post('/email/bind', authLimiter, async (req, res) => {
  */
 router.get('/me', async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, message: '未授权' });
-    }
-
-    const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
-
-    if (!decoded) {
-      return res.status(401).json({ success: false, message: '无效的令牌' });
-    }
-
-    const user = await getUserById(decoded.userId);
-
-    if (!user) {
-      return res.status(404).json({ success: false, message: '用户不存在' });
-    }
+    // 统一走 requireMeUser：含封禁/禁用判定，与其它需鉴权接口口径一致
+    const user = await requireMeUser(req, res);
+    if (!user) return;
 
     // 携带会话令牌时刷新 last_active_at，避免会话因长时间未操作而过期
     const sessionToken = req.headers['x-session-token'] as string;
@@ -883,29 +895,18 @@ router.get('/me', async (req, res) => {
  */
 router.put('/me', async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, message: '未授权' });
-    }
+    // 统一走 requireMeUser：含封禁/禁用判定
+    const currentUser = await requireMeUser(req, res);
+    if (!currentUser) return;
+    const userId = currentUser.id;
 
-    const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
-
-    if (!decoded) {
-      return res.status(401).json({ success: false, message: '无效的令牌' });
-    }
-
-    const currentUser = await getUserById(decoded.userId);
-    if (!currentUser) {
-      return res.status(404).json({ success: false, message: '用户不存在' });
-    }
     // V2.0.0：账户功能须邮箱确权
     if (!currentUser.email || currentUser.email_verified !== 1) {
       return sendError(res, 403, 'EMAIL_VERIFICATION_REQUIRED', '请先完成邮箱验证后再使用该功能');
     }
 
     // 资料修改为高危操作，需人机验证状态（168h 内同 IP 有效）
-    const denied = await ensureHumanVerified('user', decoded.userId, req);
+    const denied = await ensureHumanVerified('user', userId, req);
     if (denied) {
       return res.status(denied.status).json(denied.payload);
     }
@@ -919,7 +920,7 @@ router.put('/me', async (req, res) => {
       const since = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
       const history = await db.get<{ count: number }>(
         'SELECT COUNT(*) as count FROM nickname_changes WHERE user_id = ? AND changed_at >= ?',
-        [decoded.userId, since],
+        [userId, since],
       );
       if ((history?.count ?? 0) >= 3) {
         return res.status(403).json({
@@ -930,7 +931,7 @@ router.put('/me', async (req, res) => {
       }
     }
 
-    const updatedUser = await updateUser(decoded.userId, {
+    const updatedUser = await updateUser(userId, {
       username,
       bio,
       website,
@@ -943,7 +944,7 @@ router.put('/me', async (req, res) => {
     if (usernameChanged) {
       await db.run(
         'INSERT INTO nickname_changes (user_id, old_username, new_username, changed_at, changed_by) VALUES (?, ?, ?, ?, ?)',
-        [decoded.userId, currentUser.username, updatedUser.username, new Date().toISOString(), null],
+        [userId, currentUser.username, updatedUser.username, new Date().toISOString(), null],
       );
     }
 
@@ -975,28 +976,17 @@ router.put('/me', async (req, res) => {
  */
 router.put('/me/password', async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, message: '未授权' });
-    }
+    // 统一走 requireMeUser：含封禁/禁用判定
+    const currentUser = await requireMeUser(req, res);
+    if (!currentUser) return;
+    const userId = currentUser.id;
 
-    const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
-
-    if (!decoded) {
-      return res.status(401).json({ success: false, message: '无效的令牌' });
-    }
-
-    const currentUser = await getUserById(decoded.userId);
-    if (!currentUser) {
-      return res.status(404).json({ success: false, message: '用户不存在' });
-    }
     if (!currentUser.email || currentUser.email_verified !== 1) {
       return sendError(res, 403, 'EMAIL_VERIFICATION_REQUIRED', '请先完成邮箱验证后再使用该功能');
     }
 
     // 修改密码为高危操作，需人机验证状态（168h 内同 IP 有效）
-    const denied = await ensureHumanVerified('user', decoded.userId, req);
+    const denied = await ensureHumanVerified('user', userId, req);
     if (denied) {
       return res.status(denied.status).json(denied.payload);
     }
@@ -1007,7 +997,7 @@ router.put('/me/password', async (req, res) => {
       return res.status(400).json({ success: false, message: '原密码和新密码不能为空' });
     }
 
-    await changePassword(decoded.userId, oldPassword, newPassword);
+    await changePassword(userId, oldPassword, newPassword);
 
     res.json({ success: true, message: '密码修改成功' });
   } catch (error) {
@@ -1026,32 +1016,21 @@ router.put('/me/password', async (req, res) => {
  */
 router.post('/me/avatar', handleAvatarUpload, async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      cleanupTempFile(req);
-      return res.status(401).json({ success: false, message: '未授权' });
-    }
-
-    const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
-
-    if (!decoded) {
-      cleanupTempFile(req);
-      return res.status(401).json({ success: false, message: '无效的令牌' });
-    }
-
-    const currentUser = await getUserById(decoded.userId);
+    // 统一走 requireMeUser：含封禁/禁用判定；失败时清理 multer 已落盘的临时文件
+    const currentUser = await requireMeUser(req, res);
     if (!currentUser) {
       cleanupTempFile(req);
-      return res.status(404).json({ success: false, message: '用户不存在' });
+      return;
     }
+    const userId = currentUser.id;
+
     if (!currentUser.email || currentUser.email_verified !== 1) {
       cleanupTempFile(req);
       return sendError(res, 403, 'EMAIL_VERIFICATION_REQUIRED', '请先完成邮箱验证后再使用该功能');
     }
 
     // 头像上传为高危操作，需人机验证状态；拦截时清理 multer 已落盘临时文件
-    const denied = await ensureHumanVerified('user', decoded.userId, req);
+    const denied = await ensureHumanVerified('user', userId, req);
     if (denied) {
       cleanupTempFile(req);
       return res.status(denied.status).json(denied.payload);
@@ -1078,7 +1057,7 @@ router.post('/me/avatar', handleAvatarUpload, async (req, res) => {
 
     const previousAvatarUrl = currentUser.avatar_url;
     const avatarUrl = `/uploads/${req.file.filename}`;
-    const updatedUser = await updateAvatar(decoded.userId, avatarUrl);
+    const updatedUser = await updateAvatar(userId, avatarUrl);
 
     // 新头像已持久化后再清理旧文件，避免失败时丢失原头像
     removeLocalAvatarFile(previousAvatarUrl);
@@ -1269,16 +1248,10 @@ router.get('/users/:id/stats', async (req, res) => {
  */
 router.get('/me/photos', async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, message: '未授权' });
-    }
-
-    const token = authHeader.substring(7);
-    const decoded = verifyToken(token);
-    if (!decoded) {
-      return res.status(401).json({ success: false, message: '无效的令牌' });
-    }
+    // 统一走 requireMeUser：含封禁/禁用判定
+    const meUser = await requireMeUser(req, res);
+    if (!meUser) return;
+    const userId = meUser.id;
 
     const { status } = req.query;
     const page = parseInt(req.query.page as string) || 1;
@@ -1289,7 +1262,7 @@ router.get('/me/photos', async (req, res) => {
     let query =
       'SELECT p.*, r.username AS reviewer_name FROM photos p ' +
       'LEFT JOIN admin_users r ON p.reviewed_by = r.id WHERE p.user_id = ?';
-    const params: any[] = [decoded.userId];
+    const params: any[] = [userId];
 
     if (status && ['pending', 'approved', 'rejected'].includes(status as string)) {
       query += ' AND p.status = ?';
@@ -1303,7 +1276,7 @@ router.get('/me/photos', async (req, res) => {
 
     // 计数查询
     let countQuery = 'SELECT COUNT(*) as count FROM photos WHERE user_id = ?';
-    const countParams: any[] = [decoded.userId];
+    const countParams: any[] = [userId];
     if (status && ['pending', 'approved', 'rejected'].includes(status as string)) {
       countQuery += ' AND status = ?';
       countParams.push(status);
