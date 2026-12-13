@@ -188,6 +188,8 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 17:12 | [release] 版本号升级至 V4.16.6-beta — 补齐未上传的合法文件，仓库与线上内容完全一致 | 全项目 |
+| 2026-12-13 17:12 | [chore] 补齐未上传的合法文件 (V4.16.6-beta) — 上传 `articles/news/` 27 篇新闻正文（后台发布内容，共 120 KB）、`docs/rules/upload-rules-2026-12.pdf`（最新传图规则源文件，由 `docs/！.pdf` 归档更名）、`docs/specs/zone-gallery-permissions/checklist.md`、`docs/plans/v1.4-stats-and-like.md`；移除 `.gitignore` 中对后两者的显式忽略；密钥、数据库、构建产物、运行时上传与本地服务器配置仍保持排除；核对本地 `main` 与 `origin/main` 一致（`53f8afc`），无未推送提交 | articles/news/、docs/rules/upload-rules-2026-12.pdf、docs/specs/zone-gallery-permissions/checklist.md、docs/plans/v1.4-stats-and-like.md、.gitignore |
 | 2026-12-12 22:17 | [release] 版本号升级至 V4.16.5-beta — 修正 Codex 部署方式：Codex 运行在本地电脑，服务器不安装 | 全项目 |
 | 2026-12-12 22:17 | [docs] 修正 Codex 运行方式与清理服务器端安装 (V4.16.5-beta) — 明确 Codex 运行在用户本地电脑，通过 SSH / Remote-SSH 连接服务器仓库；`docs/codex/README.md` 安装步骤改为本地执行（本地 `~/.codex`、`~/.agents/skills`），服务器不安装 Codex CLI；已卸载服务器端 `@openai/codex`（验证 `command -v codex` 无输出）、删除本次创建的 `~/.codex` 与 `~/.agents/skills` 下的项目技能副本；`docs/handoff.md` 迁移决策同步更正；服务器仅提供代码与运行环境 | docs/codex/README.md、docs/handoff.md |
 | 2026-12-12 22:04 | [release] 版本号升级至 V4.16.4-beta — Trae 迁移至 Codex：新增根 AGENTS.md、项目技能、文档目录重构与交接摘要 | 全项目 |

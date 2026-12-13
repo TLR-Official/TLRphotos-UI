@@ -95,5 +95,3 @@ docker-compose.yml
 
 # AI context backups
 .ai/backups/
-docs/plans/v1.4-stats-and-like.md
-docs/specs/zone-gallery-permissions/checklist.md
