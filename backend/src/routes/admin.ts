@@ -1042,7 +1042,9 @@ router.put('/photos/:id/reject', adminAuthMiddleware, requireRole(PHOTO_AUDIT_RO
  * @param id 照片 ID
  * @body reason 召回原因（仅超窗时必填）
  */
-router.put('/photos/:id/recall', adminAuthMiddleware, async (req, res) => {
+// V4.17.3 安全修复：补 requireRole。此前仅挂 adminAuthMiddleware（只校验「是个活着的管理员」），
+// 导致 forum_moderator / news_editor 等低权限角色也能召回任意照片。
+router.put('/photos/:id/recall', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES), async (req, res) => {
   if (!req.admin) {
     return res.status(401).json({ success: false, message: '未授权' });
   }
@@ -1148,7 +1150,8 @@ router.put('/photos/:id/recall', adminAuthMiddleware, async (req, res) => {
  */
 const HOT_DURATION_DAYS = [10, 15, 30, 60, 120, 360];
 
-router.put('/photos/:id/hot', adminAuthMiddleware, async (req, res) => {
+// V4.17.3 安全修复：确认热门影响首页展示与用户通知，限照片审核角色
+router.put('/photos/:id/hot', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES), async (req, res) => {
   if (!req.admin) {
     return res.status(401).json({ success: false, message: '未授权' });
   }
@@ -1341,7 +1344,8 @@ router.delete('/photos/:id', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES)
  * @param id 照片 ID
  * @body assignee_id 审核员管理员 ID
  */
-router.put('/photos/:id/assign', adminAuthMiddleware, async (req, res) => {
+// V4.17.3 安全修复：改派审核员属审核链路操作，限照片审核角色
+router.put('/photos/:id/assign', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES), async (req, res) => {
   if (!req.admin) {
     return res.status(401).json({ success: false, message: '未授权' });
   }
@@ -2122,7 +2126,10 @@ router.get('/appeals', adminAuthMiddleware, async (req, res) => {
  * @body decision 'approve' | 'reject'
  * @body response 裁决答复（必填，作为回执内容）
  */
-router.put('/appeals/:id/decide', adminAuthMiddleware, async (req, res) => {
+// V4.17.3 安全修复：申诉裁定可把被拒照片改回 approved，并可用 reviewer_fault
+// 给审核员记 warning/penalty。此前无任何角色判断，论坛版主/新闻编辑也能裁定申诉。
+// 限照片审核角色（与审核链路一致）。
+router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES), async (req, res) => {
   if (!req.admin) {
     return res.status(401).json({ success: false, message: '未授权' });
   }

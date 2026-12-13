@@ -14,6 +14,8 @@ let app: express.Application;
 let rawApp: express.Application;
 let superAdminToken: string;
 let zoneAuditorToken: string;
+/** V4.17.3：论坛版主（forum_moderator）token，用于越权回归测试 */
+let forumModeratorToken: string;
 
 beforeAll(async () => {
   // V1.5.1：测试库隔离，避免 admin_users/测试照片写进生产 database.db
@@ -73,8 +75,16 @@ beforeAll(async () => {
     'test-must-user', 'mustuser', mustUserHash, '强制改密测试员'
   );
 
-  const adminRoutes = (await import('../../src/routes/admin')).default;
+  // V4.17.3：低权限角色账号，用于验证照片审核链路端点的角色门
+  // （forum_moderator 按设计只能管论坛，不得召回/确认热门/改派照片或裁定申诉）
+  const forumModHash = await bcrypt.hash('ForumMod12345', 10);
+  await dbModule.db.run(
+    `INSERT OR REPLACE INTO admin_users (id, username, password_hash, name, role, zone, is_active, must_change_password, token_version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'forum_moderator', NULL, 1, 0, 0, datetime('now'), datetime('now'))`,
+    'test-forum-mod', 'forummod', forumModHash, '论坛版主'
+  );
 
+  const adminRoutes = (await import('../../src/routes/admin')).default;
   app = express();
   app.use(express.json());
   // V1.8.0：测试环境人机验证绕过 —— 为请求体注入 tokens 参数，
@@ -103,6 +113,12 @@ beforeAll(async () => {
     .post('/api/admin/login')
     .send({ username: 'zoneauditor', password: 'Auditor123456' });
   zoneAuditorToken = zoneLogin.body.token || '';
+
+  // V4.17.3：低权限角色 token（论坛版主）
+  const forumModLogin = await request(app)
+    .post('/api/admin/login')
+    .send({ username: 'forummod', password: 'ForumMod12345' });
+  forumModeratorToken = forumModLogin.body.token || '';
 });
 
 describe('POST /api/admin/login', () => {
@@ -868,5 +884,57 @@ describe('V4.12.0 热门时效 / 审核端删除 / 强制改昵称', () => {
       .set('Authorization', `Bearer ${zoneAuditorToken}`)
       .send({ username: 'hacked' });
     expect(res.status).toBe(403);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.3 安全修复：照片审核链路端点的角色门
+// ═══════════════════════════════════════════════════════════════════════════
+describe('照片审核端点角色校验（V4.17.3）', () => {
+  /**
+   * 历史缺陷：`/photos/:id/recall`、`/photos/:id/hot`、`/photos/:id/assign`、
+   * `/appeals/:id/decide` 四端点只挂 adminAuthMiddleware（仅校验「是个活着的管理员」），
+   * 未做角色判断。forum_moderator / news_editor 等低权限角色因此可以召回任意照片、
+   * 把任意照片标为热门、改派审核员，甚至裁定申诉（把被拒照片改回 approved 并处分审核员）。
+   */
+  it('forum_moderator 召回照片应 403', async () => {
+    const res = await request(app)
+      .put('/api/admin/photos/any-photo/recall')
+      .set('Authorization', `Bearer ${forumModeratorToken}`)
+      .send({ reason: '越权尝试' });
+    expect(res.status).toBe(403);
+  });
+
+  it('forum_moderator 确认热门应 403', async () => {
+    const res = await request(app)
+      .put('/api/admin/photos/any-photo/hot')
+      .set('Authorization', `Bearer ${forumModeratorToken}`)
+      .send({ days: 30 });
+    expect(res.status).toBe(403);
+  });
+
+  it('forum_moderator 改派审核员应 403', async () => {
+    const res = await request(app)
+      .put('/api/admin/photos/any-photo/assign')
+      .set('Authorization', `Bearer ${forumModeratorToken}`)
+      .send({ admin_id: 'test-zone-auditor' });
+    expect(res.status).toBe(403);
+  });
+
+  it('forum_moderator 裁定申诉应 403', async () => {
+    const res = await request(app)
+      .put('/api/admin/appeals/any-appeal/decide')
+      .set('Authorization', `Bearer ${forumModeratorToken}`)
+      .send({ decision: 'approve', response: '越权尝试' });
+    expect(res.status).toBe(403);
+  });
+
+  it('照片审核角色（zone_auditor）应通过角色门，进入业务校验而非 403', async () => {
+    // 使用不存在的照片 ID：应返回 404 而非 403，证明已越过角色门
+    const res = await request(app)
+      .put('/api/admin/photos/nonexistent-photo/recall')
+      .set('Authorization', `Bearer ${zoneAuditorToken}`)
+      .send({ reason: '角色门通过验证' });
+    expect(res.status).not.toBe(403);
   });
 });

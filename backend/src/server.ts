@@ -300,6 +300,24 @@ const startServer = async () => {
     await initSuperAdmin();
     // 管理员 JWT 配置自检：密钥缺失/过短直接拒绝启动
     checkAdminJwtConfig();
+    // V4.17.3 安全修复：用户 JWT 密钥同样做 fail-closed 校验。
+    //
+    // 历史缺口：authService.ts 曾用 `process.env.JWT_SECRET || 'your-secret-key-change-in-production'`
+    // 作为兜底，该字符串公开在源码中。一旦部署时漏配 JWT_SECRET（backend/.env.example
+    // 早期版本根本没有这一项），任何人都能用这个公开密钥签发任意 userId 的 token，
+    // 冒充包括管理员在内的任意账号。管理员侧一直有此校验，用户侧却没有，属明显不对称。
+    //
+    // 现要求：必须配置且长度 ≥ 32，否则拒绝启动（与 ADMIN_JWT_SECRET 同口径）。
+    {
+      const userSecret = process.env.JWT_SECRET;
+      if (!userSecret || userSecret.trim().length < 32) {
+        console.error(
+          '[Auth] JWT_SECRET 未配置或长度不足 32 字符，拒绝启动。' +
+            '请生成强随机密钥：openssl rand -hex 32，并写入 backend/.env'
+        );
+        process.exit(1);
+      }
+    }
     // 公开默认密码暴露检测：命中则对超管置强制改密标记
     if (process.env.ADMIN_FORCE_CHANGE_PASSWORD === 'on') {
       const exposed = await detectExposedSuperPassword();

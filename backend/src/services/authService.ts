@@ -9,12 +9,29 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import type express from 'express';
 import { db } from '../db';
-import { createSession } from './cookieService';
+import { createSession, deleteUserSessions } from './cookieService';
 import { clearExpiredBan } from './penaltyService';
 import { checkInviteCodeUsable, consumeInviteCode } from './inviteCodeService';
 import type { InviteCode } from './inviteCodeService';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+/**
+ * 用户 JWT 签名密钥（V4.17.3 安全修复）。
+ *
+ * 历史实现使用 `process.env.JWT_SECRET || 'your-secret-key-change-in-production'`：
+ * 该兜底字符串公开在源码中，一旦生产环境漏配 JWT_SECRET，任何人都能用它签发
+ * 任意 userId 的 token 冒充他人账号。现改为**无兜底**：缺失时立即抛错，
+ * 由 server.ts 启动阶段的 fail-closed 校验拦截（要求长度 ≥ 32）。
+ * 这样即使有人绕过启动检查，签发/校验也会立刻失败，而不是静默使用弱密钥。
+ */
+function requireJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim().length === 0) {
+    throw new Error('JWT_SECRET 未配置，拒绝签发/校验用户令牌（请设置 backend/.env 中的 JWT_SECRET）');
+  }
+  return secret;
+}
+
+const JWT_SECRET = requireJwtSecret();
 const JWT_EXPIRES_IN = '24h';
 const SALT_ROUNDS = 10;
 
@@ -459,6 +476,16 @@ export async function changePassword(userId: string, oldPassword: string, newPas
     new Date().toISOString(),
     userId
   );
+
+  // V4.17.3 安全修复：改密后撤销该用户的全部长期会话（「记住我」token）。
+  //
+  // 历史缺口：改密只更新 password_hash，不清理 cookie 表。若攻击者已窃取
+  // session_token（有效期 30 天、7 天滑续），受害者「修改密码 + 退出登录」
+  // 之后攻击者仍可用 POST /auth/refresh 无限换取新 JWT，账号长期处于
+  // 双方并存状态，改密这一安全动作形同虚设。
+  // 注意：JWT 本身无状态，最长 24h 内仍有效（彻底解决需 users.token_version，
+  // 属后续独立迁移）；此处先堵住可无限续期的会话通道。
+  await deleteUserSessions(userId);
 }
 
 /**
