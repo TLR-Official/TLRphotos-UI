@@ -19,6 +19,7 @@ import {
   type ThreadReplyDTO,
 } from '../../api/comments';
 import { useHumanVerification } from '../../shared/useHumanVerification';
+import { useUser } from '../../shared/UserContext';
 
 export interface ActionResult {
   success: boolean;
@@ -70,6 +71,12 @@ export function useComments(
 
   // 删除走人机验证门（action 复用 photo_delete 白名单项；服务端仅校验验证状态）
   const { guard: verificationGuard, modal: verificationModal } = useHumanVerification();
+
+  // V4.17.2 修复：评论点赞需要登录态前置判断。
+  // 历史问题：游客点评论爱心时直接发请求 → 401 → api/client 全局拦截
+  // `window.location.href='/auth'`，整页跳转丢失当前页面与滚动位置，
+  // 且没有任何「请先登录」提示。照片点赞有前置判断，评论侧漏了。
+  const { isAuthenticated } = useUser();
 
   const load = useCallback(
     async (nextPage: number, nextSort: 'latest' | 'hottest') => {
@@ -183,6 +190,12 @@ export function useComments(
 
   /** 点赞：乐观更新所有出现位置，失败回滚 */
   const toggleLike = useCallback(async (comment: CommentDTO) => {
+    // 未登录不发起请求，避免 401 触发全局整页跳转
+    if (!isAuthenticated) {
+      window.location.href = '/auth';
+      return;
+    }
+
     const targetLiked = !comment.is_liked;
 
     setData((prev) => {
@@ -228,7 +241,7 @@ export function useComments(
         };
       });
     }
-  }, [load, page, sort]);
+  }, [load, page, sort, isAuthenticated]);
 
   /** 删除：人机验证门通过后执行；按返回范围更新本地状态 */
   const remove = useCallback(

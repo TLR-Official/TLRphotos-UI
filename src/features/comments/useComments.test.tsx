@@ -30,6 +30,20 @@ vi.mock('../../shared/useHumanVerification', () => ({
   }),
 }));
 
+// ---- 用户上下文 mock（V4.17.2）：Hook 现依赖 useUser 判断登录态，
+//      测试环境无 Provider，直接以已登录身份 mock，避免未登录分支干扰用例 ----
+vi.mock('../../shared/UserContext', () => ({
+  useUser: () => ({
+    user: { id: 'test-user', username: 'tester' },
+    isAuthenticated: true,
+    isLoading: false,
+    token: 'test-token',
+    login: vi.fn(),
+    logout: vi.fn(),
+    refreshUser: vi.fn(),
+  }),
+}));
+
 import {
   fetchComments,
   publishComment,

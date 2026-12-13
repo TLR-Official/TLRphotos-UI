@@ -55,12 +55,57 @@ export function CachedImage({
   // 持有当前 ObjectURL，便于后续释放
   const objectUrlRef = useRef<string | null>(null);
 
+  // V4.17.2 性能修复：真正的视口懒加载。
+  //
+  // 历史问题：本组件通过 JS fetch 拿 Blob 再赋 src，而原生 `loading="lazy"`
+  // 只对浏览器自身的图片加载生效，对「先 fetch 后赋 src」完全无效 ——
+  // 组件一挂载就在 effect 里发请求。画廊一次性渲染全部照片时，
+  // 会同时发起同数量的 IndexedDB 读取 + 网络请求，无并发上限，
+  // 表现为进入画廊瞬时卡顿、滚动掉帧，弱网下首屏「假死」。
+  //
+  // 现用 IntersectionObserver 在元素接近视口时才置 inView=true 触发加载，
+  // 配合 rootMargin 提前 200px 预取，滚动体验平滑且不浪费带宽。
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    // 非 fetch 路径（纯原生 img）不需要观察，浏览器自身会按 loading 属性处理
+    if (!shouldFetch) {
+      setInView(true);
+      return;
+    }
+    const el = containerRef.current;
+    if (!el) {
+      setInView(true);
+      return;
+    }
+    // 环境不支持 IntersectionObserver 时退化为立即加载，保证功能可用
+    if (typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '200px 0px', threshold: 0.01 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shouldFetch]);
+
   /**
    * 监听 src / cacheEnabled / authToken 变化：从缓存或网络加载图片
    * 依赖：[src, shouldFetch, authToken] - 任一变化需重新加载
    * 清理：通过 cancelled 标志位避免竞态（异步结果到达时组件可能已卸载或 src 已变更）
    */
   useEffect(() => {
+    // 未进入视口前不发请求（视口懒加载的核心）
+    if (!inView) return;
     if (!shouldFetch || !src) {
       setDisplaySrc(src);
       return;
@@ -97,7 +142,7 @@ export function CachedImage({
     return () => {
       cancelled = true;
     };
-  }, [src, shouldFetch, authToken]);
+  }, [src, shouldFetch, authToken, inView]);
 
   // 组件卸载时释放 ObjectURL，避免内存泄漏
   // 依赖为空数组，仅在卸载时执行一次
@@ -138,10 +183,12 @@ export function CachedImage({
     );
   }
 
-  // 加载中：渲染灰色脉冲占位
+  // 加载中：渲染灰色脉冲占位（该占位同时作为 IntersectionObserver 的观察目标，
+  // 进入视口后才真正发起图片请求）
   if (!displaySrc) {
     return (
       <div
+        ref={containerRef}
         className={`animate-pulse bg-gray-200 ${placeholderClassName} ${className}`}
         aria-label={alt}
       />

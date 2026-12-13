@@ -160,27 +160,67 @@ function scheduleSaveStats(): void {
 
 /**
  * 获取缓存总大小和条目数
+ *
+ * V4.17.2 性能修复：原实现用 `store.getAll()` 把**所有图片 Blob** 读进内存再求和。
+ * 该函数在每次 put 成功后被 evictIfNeeded() 调用，于是首次浏览画廊（N 张新图）
+ * 会触发 N 次全量读取，合计 O(N²) 字节搬运，并产生几十~几百 MB 的临时内存峰值，
+ * 表现为页面卡顿、IDB 队列拥塞，低端机甚至 OOM。
+ *
+ * 现改为：优先读 META_STORE 中增量维护的 totalSize / totalEntries（O(1)）；
+ * 仅当元数据缺失（首次使用或旧版本升级）时才回退到一次全量扫描并写回元数据。
+ *
  * @returns { size: 字节总数; entries: 条目数 }
  */
 async function getCacheSize(): Promise<{ size: number; entries: number }> {
+  // 快路径：读取增量维护的元数据
+  const [metaSize, metaEntries] = await Promise.all([
+    getMeta<number>('totalSize'),
+    getMeta<number>('totalEntries'),
+  ]);
+  if (typeof metaSize === 'number' && typeof metaEntries === 'number') {
+    return { size: metaSize, entries: metaEntries };
+  }
+
+  // 慢路径（仅首次）：全量扫描一次并回填元数据，此后走快路径
   const db = await openDB();
-  return new Promise((resolve, reject) => {
+  const scanned = await new Promise<{ size: number; entries: number }>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.getAll();
+    const req = tx.objectStore(STORE_NAME).getAll();
     req.onsuccess = () => {
       const all = req.result as CacheEntry[];
-      const size = all.reduce((sum, e) => sum + e.size, 0);
-      resolve({ size, entries: all.length });
+      resolve({ size: all.reduce((sum, e) => sum + e.size, 0), entries: all.length });
     };
     req.onerror = () => reject(req.error);
   });
+
+  await Promise.all([
+    setMeta('totalSize', scanned.size),
+    setMeta('totalEntries', scanned.entries),
+  ]);
+  return scanned;
+}
+
+/**
+ * 增量调整缓存总量元数据。
+ * @param deltaSize 字节变化量（新增为正，删除为负）
+ * @param deltaEntries 条目变化量
+ */
+async function adjustCacheTotals(deltaSize: number, deltaEntries: number): Promise<void> {
+  const [curSize, curEntries] = await Promise.all([
+    getMeta<number>('totalSize'),
+    getMeta<number>('totalEntries'),
+  ]);
+  await Promise.all([
+    setMeta('totalSize', Math.max(0, (curSize ?? 0) + deltaSize)),
+    setMeta('totalEntries', Math.max(0, (curEntries ?? 0) + deltaEntries)),
+  ]);
 }
 
 /**
  * LRU 淘汰：清理最久未访问的条目，直到总大小低于阈值
  * @description 通过 lastAccessedAt 索引升序遍历，按访问时间从旧到新逐条删除，
  *  直至释放的空间达到 needToFree。目标大小额外下调 EVICT_EXTRA_RATIO，避免频繁触发清理。
+ *  删除时同步递减增量维护的总量元数据。
  */
 async function evictIfNeeded(): Promise<void> {
   const { size } = await getCacheSize();
@@ -191,31 +231,37 @@ async function evictIfNeeded(): Promise<void> {
   const targetSize = maxCacheSize * (1 - EVICT_EXTRA_RATIO);
   const needToFree = size - targetSize;
 
-  return new Promise((resolve, reject) => {
+  const evicted = await new Promise<{ freed: number; count: number }>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     const index = store.index('lastAccessedAt');
     const cursorReq = index.openCursor();
 
     let freedSize = 0;
+    let count = 0;
 
     cursorReq.onsuccess = () => {
       const cursor = cursorReq.result;
       if (!cursor || freedSize >= needToFree) {
-        // 已清理足够空间或遍历完毕
         return;
       }
 
       const entry = cursor.value as CacheEntry;
       freedSize += entry.size;
+      count += 1;
       cursor.delete();
       cursor.continue();
     };
 
     cursorReq.onerror = () => reject(cursorReq.error);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => resolve({ freed: freedSize, count });
     tx.onerror = () => reject(tx.error);
   });
+
+  // 同步元数据，避免下次仍按旧总量判断
+  if (evicted.count > 0) {
+    await adjustCacheTotals(-evicted.freed, -evicted.count);
+  }
 }
 
 // ============ 公共 API ============
@@ -274,6 +320,17 @@ export async function getCachedImage(url: string, headers?: Record<string, strin
       const contentType = blob.type || 'image/jpeg';
       const size = blob.size;
 
+      // V4.17.2 修复：不要把后端占位图写入持久缓存。
+      //
+      // 后端在 OSS 瞬时抖动 / 图片仍在异步处理 / 代理超时时，会以 HTTP 200
+      // 返回一个 SVG 占位图（sendPlaceholderImage）。原实现只要 response.ok
+      // 就写入 IndexedDB，于是该 URL 的占位图被永久缓存 ——
+      // 此后所有用户看到「图片暂不可用」，只有手动清缓存或 LRU 淘汰才恢复。
+      // 这里对 SVG 直接返回不缓存，让下次访问重新尝试真实图片。
+      if (contentType.includes('svg')) {
+        return URL.createObjectURL(blob);
+      }
+
       // 3. 存入缓存（增量缓存：仅当图片不在缓存中时才存储）
       const entry: CacheEntry = {
         url,
@@ -288,8 +345,10 @@ export async function getCachedImage(url: string, headers?: Record<string, strin
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).put(entry);
       tx.oncomplete = () => {
-        // 4. 异步执行 LRU 淘汰
-        evictIfNeeded().catch(() => {});
+        // 4. 增量更新总量元数据（O(1)），再异步执行 LRU 淘汰
+        adjustCacheTotals(size, 1)
+          .catch(() => {})
+          .finally(() => evictIfNeeded().catch(() => {}));
       };
       tx.onerror = () => {};
 

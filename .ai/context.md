@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 20:05 | [release] 版本号升级至 V4.17.2-beta — 前端性能与交互修复（第三批） | 全项目 |
+| 2026-12-13 20:05 | [perf] 前端性能与交互修复 (V4.17.2-beta) — (1) `CachedImage` 新增 IntersectionObserver 视口懒加载（rootMargin 200px，不支持时退化立即加载）：组件经 JS fetch 取 Blob 再赋 src，原生 `loading="lazy"` 对该路径完全无效，导致挂载即请求；画廊一次性渲染全部照片时同时发起同数量 IDB 读取与网络请求、无并发上限，表现为进入画廊卡顿、滚动掉帧、弱网首屏假死；(2) `imageCache.getCacheSize()` 改为读写 META_STORE 增量维护的 totalSize/totalEntries（O(1)），仅在元数据缺失时回退一次全量扫描并回填——原实现用 `store.getAll()` 把所有图片 Blob 读进内存求和，且每次 put 后都被 evictIfNeeded 调用，首次浏览画廊 N 张新图即 O(N²) 字节搬运并产生几十~几百 MB 临时内存峰值；(3) 后端占位 SVG（OSS 抖动/处理中/代理超时时以 200 返回）不再写入持久缓存，避免该 URL 被永久固化导致此后所有用户看到「图片暂不可用」；(4) 评论点赞补登录态前置判断，避免游客点爱心触发 401 后全局 `window.location.href='/auth'` 整页跳转丢失页面与滚动位置（照片点赞已有判断，评论侧遗漏）。验证：oxlint 0 error/27 warning（与基线持平）、6 套件 46 用例全绿（`useComments.test.tsx` 补 UserContext mock）、`tsc -b` 0 error、构建成功 index-CvY0Emc8.js 535.53 kB / gzip 152.95 kB | src/components/CachedImage.tsx、src/utils/imageCache.ts、src/features/comments/useComments.tsx、src/features/comments/useComments.test.tsx |
+
 | 2026-12-13 19:48 | [release] 版本号升级至 V4.17.1-beta — 管理后台可用性修复（第二批） | 全项目 |
 | 2026-12-13 19:48 | [fix] 管理后台可用性修复 (V4.17.1-beta) — (1) `src/admin/api.ts` 全部 67 处请求统一收敛到新增的 `safeFetch`（15s AbortController 超时；网络异常/超时/非 JSON 响应归一为 `{success:false,message}` 不抛出；HTTP 401 清 token 并跳登录页），修复断网或后端 502 时后台各页面永久停在「加载中…」、登录按钮永久「登录中...」、挂机 8h 后静默显示空列表的问题（65 处自动替换 + 2 处手工）；(2) 审核详情页「水印图/预览图/原图」切换按钮原先只把同值写回 photo 对象、主图按固定优先级选取，点击完全无效，审核员无法查看原图细节；改为独立 `imageVariant` 状态驱动并按缺失逐级回退；(3) 拆分 `loadError`（仅加载失败整页替换）与 `error`（行内红条可关闭），修复保存信息/通过/拒绝失败时整页被替换、已填草稿与驳回理由丢失；(4) 修复 `createPenalty` 缺少 return 导致调用方永远拿到 undefined。验证：oxlint 0 error/27 warning（与基线持平）、前端 6 套件 46 用例全绿、`tsc -b` 0 error、构建成功；第一批 V4.17.0-beta 已部署生产并冒烟通过（健康 200、主站/管理端 200、`/photos/tags` 二次请求 `x-cache: HIT`、图片代理 `cache-control: public, max-age=31536000, immutable` + ETag、`/photos/search` 分页正常、后端无错误日志） | src/admin/api.ts、src/admin/PhotoDetailPage.tsx |
 
