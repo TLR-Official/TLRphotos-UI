@@ -27,6 +27,7 @@ import { ForumPage } from './ForumPage';
 import { InvitesPage } from './InvitesPage';
 import { getCurrentAdmin, getAdminToken, setAdminToken } from './api';
 import type { AdminUser } from './types';
+import { canAccessPage } from './permissions';
 
 /**
  * V4.10.0：三个体积最大的页面改为按需加载
@@ -211,6 +212,21 @@ export function AdminApp() {
 
   /** 根据路径渲染对应页面 */
   const renderPage = () => {
+    // V4.17.6：页面级角色门。
+    // 此前该判定只用于隐藏侧边栏菜单；低权限角色手动输入 URL 时页面照常渲染，
+    // 随后接口 403，表现为表格空白或永久「加载中」，用户不知道是没有权限。
+    // 后端始终是最终防线，这里只负责给出明确提示。
+    if (admin && !canAccessPage(admin.role, pageId)) {
+      return (
+        <div className="rounded-xl border border-gray-200 bg-white p-10 text-center">
+          <p className="text-base font-medium text-gray-800 mb-2">无访问权限</p>
+          <p className="text-sm text-gray-500">
+            当前账号角色（{admin.role}）无权访问该页面，请联系超级管理员。
+          </p>
+        </div>
+      );
+    }
+
     // 照片详情页（有 photoId 时）：传入 currentAdmin 供分配下拉做角色判断
     if (pageId === 'photos' && photoId) {
       return <PhotoDetailPage id={photoId} currentAdmin={admin} />;

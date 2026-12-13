@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 20:58 | [release] 版本号升级至 V4.17.6-beta — 管理端权限体验（第七批） | 全项目 |
+| 2026-12-13 20:58 | [fix] 管理端页面级角色门与权限单一事实来源 (V4.17.6-beta) — (1) 角色判定此前只在 `Layout.tsx` 内部、仅用于隐藏侧边栏菜单；低权限角色手动输入 URL（zone_auditor 访问 /admin/users、forum_moderator 访问 /admin/photos）时页面照常渲染，随后接口 403 表现为表格空白或永久「加载中」，用户不知道是没有权限；现新增渲染门，未授权显示「无访问权限」并提示当前角色（后端仍为最终防线）；(2) 抽出 `src/admin/permissions.ts` 的 `canAccessPage(role, page)` 作为单一事实来源，Layout（菜单过滤）与 AdminApp（渲染门）共用，避免口径漂移。验证：前端 7 套件 52 用例全绿（新增 permissions.test.ts 6 例覆盖五种角色与未知角色回退）、oxlint 0 error/27 warning（与基线持平）、tsc -b 0 error、构建成功 | src/admin/permissions.ts、src/admin/permissions.test.ts、src/admin/Layout.tsx、src/admin/AdminApp.tsx |
+
 | 2026-12-13 20:45 | [release] 版本号升级至 V4.17.5-beta — 首屏体积优化（第六批） | 全项目 |
 | 2026-12-13 20:45 | [perf] 首屏体积优化：路由级懒加载与 exifr 动态导入 (V4.17.5-beta) — (1) `ProfilePage`（1800+ 行）、`UploadPage`、`AuthPage`、`GalleryPage`、`PhotoDetailPage`、`PublicProfilePage` 六个大页面由静态导入改为 `lazy()` 路由级分包，此前全部打进首屏主包（项目已对 admin/移动上传/文章详情懒加载，唯独这批遗漏）；(2) `exifr` 由同步导入改为用户选中文件后 `await import('exifr')`（桌面端 UploadPage 与移动端 MobileUploadPage 各一处），管理端 exifLocation.ts 因已在 admin 分包内保持不变。**实测效果**：主包 index.js 535.53 kB → 284.02 kB，gzip 152.95 kB → 84.51 kB（-45%）；新增独立分包 ProfilePage 50.91 kB/10.64、UploadPage 23.63/7.10、AuthPage 19.76/5.18、PhotoDetailPage 22.65/7.27、GalleryPage 16.33/4.88、PublicProfilePage 8.56/2.92。验证：oxlint 0 error/27 warning（与基线持平）、6 套件 46 用例全绿、tsc -b 0 error、构建成功 | src/App.tsx、src/features/upload/UploadPage.tsx、src/features/upload/mobile/MobileUploadPage.tsx |
 

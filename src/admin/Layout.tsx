@@ -13,6 +13,7 @@ import { LayoutDashboard, Users, Image, LogOut, FileText, Settings, MessageSquar
 import type { AdminUser } from './types';
 import { setAdminToken } from './api';
 import { PerfOverlay } from './PerfOverlay';
+import { canAccessPage } from './permissions';
 
 /** Layout 组件 props */
 interface LayoutProps {
@@ -74,22 +75,7 @@ export function Layout({ admin, children, currentPage, onNavigate, onLogout }: L
    * @param page 页面标识
    * @returns 是否可访问
    */
-  const canAccess = (page: string) => {
-    if (admin.role === 'super') return true;
-    if (admin.role === 'zone_master') {
-      return ['dashboard', 'photos', 'appeals', 'my-audits', 'admins', 'logs', 'bans'].includes(page);
-    }
-    if (admin.role === 'zone_auditor') {
-      return ['dashboard', 'photos', 'my-audits'].includes(page);
-    }
-    if (admin.role === 'forum_moderator') {
-      return ['forum'].includes(page);
-    }
-    if (admin.role === 'news_editor') {
-      return ['news', 'announcements', 'site-content'].includes(page);
-    }
-    return ['dashboard', 'photos'].includes(page);
-  };
+  const canAccess = (page: string) => canAccessPage(admin.role, page);
 
   // 按角色过滤后的可见菜单（侧边栏与移动端抽屉共用）
   const visibleMenus = menuItems.filter((item) => canAccess(item.id));
