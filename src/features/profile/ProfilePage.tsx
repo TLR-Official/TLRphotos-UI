@@ -119,6 +119,12 @@ export function ProfilePage() {
   const [viewMode, setViewMode] = useState<'dashboard' | 'settings'>('dashboard');
   // activeTab：设置视图下的子标签页
   const [activeTab, setActiveTab] = useState<'profile' | 'password' | 'preferences' | 'cache' | 'account' | 'photos'>('profile');
+  /**
+   * 自定义资料项的「字段名」输入草稿（V4.17.8）。
+   * 键为 custom_fields 的原始 key，值为用户正在输入的显示名。
+   * 单独维护是为了避免输入过程中改写 custom_fields 的键导致 React 重建节点、丢失焦点。
+   */
+  const [customFieldNames, setCustomFieldNames] = useState<Record<string, string>>({});
   const [stats, setStats] = useState<UserStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   // formData：个人资料表单数据（从 user 初始化）
@@ -175,6 +181,13 @@ export function ProfilePage() {
         location: user.location,
         custom_fields: user.custom_fields || {},
       });
+      // V4.17.8：同步字段名草稿（从后端已存的键还原可读名）
+      const fields = (user.custom_fields || {}) as Record<string, unknown>;
+      const names: Record<string, string> = {};
+      for (const k of Object.keys(fields)) {
+        names[k] = k.replace(/^field_\d+/, '');
+      }
+      setCustomFieldNames(names);
     }
   }, [isLoading, isAuthenticated, user, navigate]);
 
@@ -499,7 +512,15 @@ export function ProfilePage() {
         bio: formData.bio,
         website: formData.website,
         location: formData.location,
-        custom_fields: formData.custom_fields,
+        // V4.17.8：把「字段名输入草稿」映射回 custom_fields 的键。
+        // 原 key 形如 field_<timestamp>，用户可读名单独保存在 customFieldNames；
+        // 提交时用可读名作为新键（为空则沿用原键），保证后端存储的键有意义。
+        custom_fields: Object.fromEntries(
+          Object.entries(formData.custom_fields || {}).map(([key, field]) => {
+            const readable = (customFieldNames[key] ?? key.replace(/^field_\d+/, '')).trim();
+            return [readable || key, field];
+          }),
+        ),
       };
       // V1.8.0：资料修改为高危操作，经验证门包裹（用原始 API 以便 403 拦截可被识别）
       const updated = await verificationGuard('update_profile', () => updateUser(updateData));
@@ -1051,17 +1072,21 @@ export function ProfilePage() {
                   </h3>
                   {Object.keys(formData.custom_fields || {}).length > 0 && (
                     <div className="space-y-3">
-                      {Object.entries(formData.custom_fields || {}).map(([key, field]) => (
-                        <div key={key} className="flex items-center gap-4">
+                      {Object.entries(formData.custom_fields || {}).map(([key, field], index) => (
+                        // V4.17.8 修复：此前用 `key={key}` 且 onChange 里改写 key，
+                        // 导致输入一个字符就触发 React 卸载重建 input、焦点丢失，
+                        // 用户只能逐字点击才能输入字段名。
+                        // 现改为：React key 使用稳定序号；字段名单独存于 customFieldNames，
+                        // 提交时再把「序号 → 字段名」映射回 custom_fields 的键，
+                        // 输入过程完全不影响节点身份。
+                        <div key={index} className="flex items-center gap-4">
                           <input
                             type="text"
-                            value={key.replace(/^field_\d+/, '') || '字段名'}
+                            value={customFieldNames[key] ?? key.replace(/^field_\d+/, '')}
+                            placeholder="字段名"
                             onChange={(e) => {
-                              const newKey = e.target.value || key;
-                              const newCustomFields = { ...(formData.custom_fields || {}) };
-                              delete newCustomFields[key];
-                              newCustomFields[newKey] = field;
-                              setFormData((prev) => ({ ...prev, custom_fields: newCustomFields }));
+                              const value = e.target.value;
+                              setCustomFieldNames((prev) => ({ ...prev, [key]: value }));
                             }}
                             className={`w-24 px-3 py-2 rounded-lg border text-sm transition-all bg-gray-50 border-gray-200 text-gray-800 focus:outline-none focus:border-blue-700`}
                           />
@@ -1508,7 +1533,7 @@ export function ProfilePage() {
                   <ul className="space-y-1 text-xs opacity-80">
                     <li>• 偏好设置保存在浏览器本地，不同设备间不共享</li>
                     <li>• 清除浏览器数据后偏好设置将恢复为默认值</li>
-                    <li>• 修改设置后即时生效，无需手动保存</li>
+                    <li>• 修改后自动保存，部分设置（轮播自动播放、画廊默认排序）在下次打开页面时生效</li>
                   </ul>
                 </div>
               </div>

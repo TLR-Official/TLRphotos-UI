@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 21:28 | [release] 版本号升级至 V4.17.8-beta — 前端交互修复（第九批） | 全项目 |
+| 2026-12-13 21:28 | [fix] 偏好设置生效与自定义字段焦点修复 (V4.17.8-beta) — (1) `src/utils/preferences.ts` 的 8 项偏好此前只被个人中心写入 localStorage、**全项目无任何读取方**，属假开关（关闭「轮播自动播放」后轮播照转、改「画廊默认排序」无效果）；现让 PhotoCarousel 读取 carouselAutoplay/carouselInterval（替代硬编码 4000ms）、GalleryPage 初始 sortBy/sortOrder 读取 gallerySortBy/gallerySortOrder（含白名单校验防脏值）；(2) 自定义资料项「字段名」输入丢焦点：原 `key={key}` 且 onChange 直接改写 custom_fields 键，输入首字符即触发 React 卸载重建 input；改为稳定序号作 key + `customFieldNames` 草稿状态，提交时再映射回键；(3) 设置页「即时生效」文案改为如实说明。验证：前端 7 套件 52 用例全绿、oxlint 0 error/27 warning（与基线持平）、tsc -b 0 error、构建成功（主包 284.61 kB / gzip 84.76 kB） | src/utils/preferences.ts、src/features/gallery/PhotoCarousel.tsx、src/features/gallery/GalleryPage.tsx、src/features/profile/ProfilePage.tsx |
+
 | 2026-12-13 21:12 | [release] 版本号升级至 V4.17.7-beta — 令牌撤销机制（第八批） | 全项目 |
 | 2026-12-13 21:12 | [fix] 改密后旧 JWT 立即失效（token_version）(V4.17.7-beta) — 此前 JWT 无状态、24h 有效，改密只删「记住我」会话（V4.17.3），被盗 JWT 在剩余有效期内仍可用，「改密」无法把攻击者踢下线；管理员侧早有 admin_users.token_version 机制，用户侧长期缺失。(1) users 表新增 `token_version INTEGER NOT NULL DEFAULT 0` 幂等迁移；(2) `issueLoginResult` 签发的 JWT 载荷加入 `tv`；(3) `loadAuthUser` 比对 tv 与库中值，不一致返回 401 TOKEN_REVOKED（存量 JWT 无 tv 按 0 处理保持兼容）；(4) `changePassword` 改密时 token_version +1；(5) USER_COLUMNS 与 User 接口补 token_version。验证：后端 35 套件 563 用例全绿（新增 2 例：改密后同一旧 token 访问 /me 返回 401 TOKEN_REVOKED、改密后可用新密码重新登录）、tsc 0 error | backend/src/db.ts、backend/src/services/authService.ts、backend/tests/integration/auth.test.ts |
 

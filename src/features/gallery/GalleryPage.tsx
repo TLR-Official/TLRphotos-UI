@@ -12,6 +12,7 @@ import type { TagCategory, TagObject } from '../../api/tags';
 import type { PhotoListItem } from './types';
 import { CachedImage } from '../../components/CachedImage';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { getPreferences } from '../../utils/preferences';
 
 /** 排序字段：上传时间 / 点赞数 / 浏览量 */
 type SortOption = 'created_at' | 'likes' | 'views';
@@ -90,8 +91,17 @@ export function GalleryPage() {
   const [selectedObject, setSelectedObject] = useState<TagObject | null>(null);
   const [selectedAttr, setSelectedAttr] = useState<AttrFilter | null>(null);
   const [keyword, setKeyword] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('created_at');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  // V4.17.8：初始排序读取用户偏好（此前「画廊默认排序」设置项写入 localStorage
+  // 却无任何读取方，属假开关）。
+  const [sortBy, setSortBy] = useState<SortOption>(() => {
+    const p = getPreferences();
+    const allowed: SortOption[] = ['created_at', 'likes', 'views'];
+    return allowed.includes(p.gallerySortBy as SortOption) ? (p.gallerySortBy as SortOption) : 'created_at';
+  });
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(() => {
+    const p = getPreferences();
+    return p.gallerySortOrder === 'asc' ? 'asc' : 'desc';
+  });
   const [isLoading, setIsLoading] = useState(true);
   // 热门标签 chips 行
   const [hotTags, setHotTags] = useState<{ name: string; count: number }[]>([]);

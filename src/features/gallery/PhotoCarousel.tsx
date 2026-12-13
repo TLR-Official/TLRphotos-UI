@@ -11,6 +11,7 @@ import type { PhotoListItem } from './types';
 import { usePhotos } from '../../shared/PhotosContext';
 import { getFeaturedPhotos } from '../../api/photos';
 import { useIsMobile } from '../../shared/useIsMobile';
+import { getPreferences } from '../../utils/preferences';
 import { CachedImage } from '../../components/CachedImage';
 
 /** 轮播图单张幻灯片 props */
@@ -102,13 +103,18 @@ export function PhotoCarousel() {
     }
   }, [carouselPhotos.length, currentIndex]);
 
-  // 自动播放定时器：每 4 秒切换下一张；卸载或暂停时清理；移动端为横滑卡片不自动播放
+  // 自动播放定时器：默认每 4 秒切换下一张；卸载或暂停时清理；移动端为横滑卡片不自动播放。
+  // V4.17.8：接入用户偏好（此前「轮播图自动播放」「切换间隔」两个设置项写入 localStorage
+  // 却没有任何读取方，属假开关 —— 用户关掉自动播放后轮播照转）。
   useEffect(() => {
     if (isMobile || !isAutoPlaying || carouselPhotos.length === 0) return;
+    // 每次挂载读取一次偏好即可（偏好变更需刷新页面，与设置页提示一致）
+    const prefs = getPreferences();
+    if (!prefs.carouselAutoplay) return;
 
     const timer = setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % carouselPhotos.length);
-    }, 4000);
+    }, Math.max(1000, prefs.carouselInterval));
 
     return () => clearInterval(timer);
   }, [isMobile, isAutoPlaying, carouselPhotos.length]);
