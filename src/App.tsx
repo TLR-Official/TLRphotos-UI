@@ -14,16 +14,10 @@ import type { ReactNode } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { Car, Plane, RefreshCw, Train } from 'lucide-react';
 import { PhotoCarousel } from './features/gallery/PhotoCarousel';
-import { PhotoDetailPage } from './features/gallery/PhotoDetailPage';
-import { GalleryPage } from './features/gallery/GalleryPage';
 import { RecommendPage } from './features/gallery/RecommendPage';
 import { RecentNewsCard } from './features/news/RecentNewsCard';
-import { AuthPage } from './features/auth/AuthPage';
-import { ProfilePage } from './features/profile/ProfilePage';
 import { MyWorksPage } from './features/profile/MyWorksPage';
 import { MyAppealsPage } from './features/profile/MyAppealsPage';
-import { PublicProfilePage } from './features/user/PublicProfilePage';
-import { UploadPage } from './features/upload/UploadPage';
 import { ForumHomePage } from './features/forum/ForumHomePage';
 import { BoardPage } from './features/forum/BoardPage';
 import { AboutPage } from './features/about/AboutPage';
@@ -46,6 +40,31 @@ import { useNavigate } from 'react-router-dom';
 /** 移动端上传页（独立分包，仅 /m/upload 命中时加载） */
 const MobileUploadPage = lazy(() =>
   import('./features/upload/mobile/MobileUploadPage').then((m) => ({ default: m.MobileUploadPage })),
+);
+
+/**
+ * V4.17.5 性能优化：以下 6 个页面此前为静态导入，全部打进首屏主包。
+ * 普通访客访问首页时并不需要个人中心（ProfilePage 1800+ 行）、
+ * 上传页（含 exifr EXIF 解析库）、认证页与画廊详情，
+ * 却要为它们承担下载与解析成本。改为路由级 lazy 后按需加载。
+ */
+const PhotoDetailPage = lazy(() =>
+  import('./features/gallery/PhotoDetailPage').then((m) => ({ default: m.PhotoDetailPage })),
+);
+const GalleryPage = lazy(() =>
+  import('./features/gallery/GalleryPage').then((m) => ({ default: m.GalleryPage })),
+);
+const AuthPage = lazy(() =>
+  import('./features/auth/AuthPage').then((m) => ({ default: m.AuthPage })),
+);
+const ProfilePage = lazy(() =>
+  import('./features/profile/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
+const PublicProfilePage = lazy(() =>
+  import('./features/user/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage })),
+);
+const UploadPage = lazy(() =>
+  import('./features/upload/UploadPage').then((m) => ({ default: m.UploadPage })),
 );
 
 /**

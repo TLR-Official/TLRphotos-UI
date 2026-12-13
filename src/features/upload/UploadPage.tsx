@@ -30,7 +30,6 @@ import {
 } from '../../shared/registration';
 import { TagPicker } from './TagPicker';
 import { AirportLookupCard } from './AirportLookupCard';
-import exifr from 'exifr';
 
 /** 上传流程步骤：选择文件 → 填写信息 → 上传中 → 完成 */
 type Step = 'select' | 'fill' | 'uploading' | 'done';
@@ -218,6 +217,9 @@ export function UploadPage() {
     setStep('fill');
 
     try {
+      // V4.17.5：exifr 改为按需动态导入，避免把 EXIF 解析库打进上传页初始分包
+      // （仅在用户真正选好文件后才需要解析）
+      const { default: exifr } = await import('exifr');
       // 同时解析 TIFF/EXIF/GPS 三段信息以获取完整拍摄参数
       const exifData = await exifr.parse(selected, {
         tiff: true,

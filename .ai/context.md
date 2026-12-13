@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 20:45 | [release] 版本号升级至 V4.17.5-beta — 首屏体积优化（第六批） | 全项目 |
+| 2026-12-13 20:45 | [perf] 首屏体积优化：路由级懒加载与 exifr 动态导入 (V4.17.5-beta) — (1) `ProfilePage`（1800+ 行）、`UploadPage`、`AuthPage`、`GalleryPage`、`PhotoDetailPage`、`PublicProfilePage` 六个大页面由静态导入改为 `lazy()` 路由级分包，此前全部打进首屏主包（项目已对 admin/移动上传/文章详情懒加载，唯独这批遗漏）；(2) `exifr` 由同步导入改为用户选中文件后 `await import('exifr')`（桌面端 UploadPage 与移动端 MobileUploadPage 各一处），管理端 exifLocation.ts 因已在 admin 分包内保持不变。**实测效果**：主包 index.js 535.53 kB → 284.02 kB，gzip 152.95 kB → 84.51 kB（-45%）；新增独立分包 ProfilePage 50.91 kB/10.64、UploadPage 23.63/7.10、AuthPage 19.76/5.18、PhotoDetailPage 22.65/7.27、GalleryPage 16.33/4.88、PublicProfilePage 8.56/2.92。验证：oxlint 0 error/27 warning（与基线持平）、6 套件 46 用例全绿、tsc -b 0 error、构建成功 | src/App.tsx、src/features/upload/UploadPage.tsx、src/features/upload/mobile/MobileUploadPage.tsx |
+
 | 2026-12-13 20:32 | [release] 版本号升级至 V4.17.4-beta — 后端并发与性能（第五批） | 全项目 |
 | 2026-12-13 20:32 | [perf] 后端并发与性能：N+1、原子计数、事务串行化 (V4.17.4-beta) — (1) `listRootComments` 消除 N+1：原按楼主逐个执行 4 条查询（回复计数/回复列表/回复点赞态/楼主点赞态），page_size=20 约 83 条 SQL、50 约 203 条；改为一次 GROUP BY 取计数 + 一次窗口函数（ROW_NUMBER OVER PARTITION BY root_id）取可见回复 + 一次 IN 批量查点赞态，**实测 20 楼 60 回复场景 SQL 由 83 降至 6（-93%）**，返回数据一致；(2) `otpService.verifyCode` 尝试计数改条件原子 UPDATE（`WHERE used_at IS NULL AND attempts < MAX`，以 changes 判定），修复读改写分离导致并发 N 次猜测只消耗 1 次计数、使「每码 5 次」退化为「5×并发数」；成功路径同样条件化保证只消费一次；(3) 新增 `withTransaction()`（db.ts）进程内 Promise 队列串行化所有显式事务，修复共享单连接上 BEGIN/COMMIT 跨 await 交错导致对方 ROLLBACK 回滚本事务（注册路径会出现「邀请码被消耗但无用户」）；已改造注册、发码、照片上传三处；(4) 照片 ID 生成由 `ORDER BY CAST(id AS INTEGER) DESC LIMIT 1`（全表扫描+排序，且在写锁内）改为 `MAX(id)`（主键索引）。验证：后端 35 套件 561 用例全绿（新增 2 例 OTP 并发回归）、tsc 0 error | backend/src/services/commentService.ts、backend/src/services/otpService.ts、backend/src/services/authService.ts、backend/src/db.ts、backend/src/routes/photos.ts、backend/tests/unit/otpService.test.ts |
 

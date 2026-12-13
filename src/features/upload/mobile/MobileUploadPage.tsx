@@ -14,7 +14,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { CheckCircle2, Loader2 } from 'lucide-react';
-import exifr from 'exifr';
 import { useUser } from '../../../shared/UserContext';
 import { useHumanVerification } from '../../../shared/useHumanVerification';
 import { MobileBackHeader } from '../../../shared/MobileBackHeader';
@@ -299,6 +298,8 @@ export function MobileUploadPage() {
 
     // 静默解析 EXIF（失败忽略，不阻断流程）
     try {
+      // V4.17.5：按需动态导入 exifr，避免进入上传页即加载解析库
+      const { default: exifr } = await import('exifr');
       const exifData = await exifr.parse(selected, { tiff: true, exif: true, gps: true });
       if (exifData) {
         const newExif: ExifData = {};
