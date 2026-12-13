@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 21:12 | [release] 版本号升级至 V4.17.7-beta — 令牌撤销机制（第八批） | 全项目 |
+| 2026-12-13 21:12 | [fix] 改密后旧 JWT 立即失效（token_version）(V4.17.7-beta) — 此前 JWT 无状态、24h 有效，改密只删「记住我」会话（V4.17.3），被盗 JWT 在剩余有效期内仍可用，「改密」无法把攻击者踢下线；管理员侧早有 admin_users.token_version 机制，用户侧长期缺失。(1) users 表新增 `token_version INTEGER NOT NULL DEFAULT 0` 幂等迁移；(2) `issueLoginResult` 签发的 JWT 载荷加入 `tv`；(3) `loadAuthUser` 比对 tv 与库中值，不一致返回 401 TOKEN_REVOKED（存量 JWT 无 tv 按 0 处理保持兼容）；(4) `changePassword` 改密时 token_version +1；(5) USER_COLUMNS 与 User 接口补 token_version。验证：后端 35 套件 563 用例全绿（新增 2 例：改密后同一旧 token 访问 /me 返回 401 TOKEN_REVOKED、改密后可用新密码重新登录）、tsc 0 error | backend/src/db.ts、backend/src/services/authService.ts、backend/tests/integration/auth.test.ts |
+
 | 2026-12-13 20:58 | [release] 版本号升级至 V4.17.6-beta — 管理端权限体验（第七批） | 全项目 |
 | 2026-12-13 20:58 | [fix] 管理端页面级角色门与权限单一事实来源 (V4.17.6-beta) — (1) 角色判定此前只在 `Layout.tsx` 内部、仅用于隐藏侧边栏菜单；低权限角色手动输入 URL（zone_auditor 访问 /admin/users、forum_moderator 访问 /admin/photos）时页面照常渲染，随后接口 403 表现为表格空白或永久「加载中」，用户不知道是没有权限；现新增渲染门，未授权显示「无访问权限」并提示当前角色（后端仍为最终防线）；(2) 抽出 `src/admin/permissions.ts` 的 `canAccessPage(role, page)` 作为单一事实来源，Layout（菜单过滤）与 AdminApp（渲染门）共用，避免口径漂移。验证：前端 7 套件 52 用例全绿（新增 permissions.test.ts 6 例覆盖五种角色与未知角色回退）、oxlint 0 error/27 warning（与基线持平）、tsc -b 0 error、构建成功 | src/admin/permissions.ts、src/admin/permissions.test.ts、src/admin/Layout.tsx、src/admin/AdminApp.tsx |
 

@@ -369,3 +369,75 @@ describe('PUT /api/auth/me 昵称修改限制', () => {
     expect(fourth.body.code).toBe('NICKNAME_CHANGE_LIMIT');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.7 令牌版本：改密后旧 JWT 立即失效
+// ═══════════════════════════════════════════════════════════════════════════
+describe('V4.17.7 改密使旧 JWT 失效（token_version）', () => {
+  /**
+   * 历史缺口：JWT 无状态、有效期 24h，改密只删「记住我」会话（V4.17.3），
+   * 被盗的 JWT 在剩余有效期内依然可用 —— 「修改密码」这一安全动作无法把攻击者踢下线。
+   * 管理员侧早已有 token_version 机制，用户侧一直缺失。
+   *
+   * 修复：users 增加 token_version，JWT 载荷携带 tv，校验时比对；
+   * 改密时 +1 使所有旧令牌立即失效。
+   */
+  it('改密后旧 token 访问 /me 应返回 401 TOKEN_REVOKED', async () => {
+    const email = `tv-revoke-${Date.now()}@example.com`;
+    const code = await requestRegisterCode(email);
+    const registered = await request(app)
+      .post('/api/auth/register')
+      .send({ email, password: 'OldPass12345', username: 'tv-revoke-user', code });
+    expect(registered.status).toBe(201);
+    const oldToken = registered.body.data.token as string;
+
+    // 旧 token 改密前可用
+    const before = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${oldToken}`);
+    expect(before.status).toBe(200);
+
+    // 使用旧 token 修改密码
+    const changed = await request(app)
+      .put('/api/auth/me/password')
+      .set('Authorization', `Bearer ${oldToken}`)
+      .send({ oldPassword: 'OldPass12345', newPassword: 'NewPass67890' });
+    expect(changed.status).toBe(200);
+
+    // 关键断言：改密后同一个旧 token 必须立即失效
+    const after = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${oldToken}`);
+    expect(after.status).toBe(401);
+    expect(after.body.code).toBe('TOKEN_REVOKED');
+  });
+
+  it('改密后可用新密码重新登录并获得可用 token', async () => {
+    const email = `tv-relogin-${Date.now()}@example.com`;
+    const code = await requestRegisterCode(email);
+    const registered = await request(app)
+      .post('/api/auth/register')
+      .send({ email, password: 'FirstPass123', username: 'tv-relogin-user', code });
+    const firstToken = registered.body.data.token as string;
+
+    await request(app)
+      .put('/api/auth/me/password')
+      .set('Authorization', `Bearer ${firstToken}`)
+      .send({ oldPassword: 'FirstPass123', newPassword: 'SecondPass456' });
+
+    // 用新密码登录
+    const relogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email, password: 'SecondPass456' });
+    // 登录流程可能要求 OTP，此处只断言不是认证失败即可
+    expect([200, 202]).toContain(relogin.status);
+
+    if (relogin.status === 200 && relogin.body?.data?.token) {
+      const fresh = relogin.body.data.token as string;
+      const me = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${fresh}`);
+      expect(me.status).toBe(200);
+    }
+  });
+});

@@ -59,6 +59,8 @@ export interface User {
   banned_until?: string | null;
   region?: string | null;
   can_ban_manage?: number;
+  // V4.17.7 令牌版本：改密 / 强制下线时 +1，使已签发的旧 JWT 立即失效
+  token_version?: number;
   // V4.7.0 邀请码与称号：注册时由有效邀请码写入，未使用邀请码时为空
   invite_code_id?: string | null;
   user_title?: string | null;
@@ -71,7 +73,7 @@ export interface User {
 const USER_COLUMNS = `id, email, password_hash, username, avatar_url, bio, website, location,
   custom_fields, is_active, banned_at, banned_until, can_upload, can_view, can_download, can_like,
   region, can_ban_manage, email_verified, last_email_verified_at, created_at, updated_at,
-  invite_code_id, user_title, title_granted_at`;
+  invite_code_id, user_title, title_granted_at, token_version`;
 
 /**
  * 校验邮箱格式：含 @ 且域名含点，不允许空白。
@@ -263,8 +265,13 @@ async function checkPasswordAndReturn(user: User, password: string): Promise<Use
  * @param ipAddress 客户端 IP（用于会话记录）
  */
 export async function issueLoginResult(user: User, remember?: boolean, ipAddress?: string): Promise<LoginResult> {
-  // JWT 载荷仅含 userId，有效期 24 小时
-  const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+  // V4.17.7：JWT 载荷加入 tv（token_version），用于改密/强制下线后立即作废旧令牌。
+  // 有效期 24 小时不变。
+  const token = jwt.sign(
+    { userId: user.id, tv: user.token_version ?? 0 },
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRES_IN }
+  );
 
   // 勾选"记住我"时创建独立的长期会话 token，便于跨设备保持登录
   let session_token: string | undefined;
@@ -354,9 +361,12 @@ export async function loadAuthUser(req: express.Request): Promise<{ user: User |
   }
   const token = authHeader.substring(7);
   let userId: string;
+  let tokenVersion: number;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string };
+    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; tv?: number };
     userId = decoded.userId;
+    // 存量 JWT 无 tv 字段，按 0 处理以保持兼容
+    tokenVersion = typeof decoded.tv === 'number' ? decoded.tv : 0;
   } catch {
     return { user: null, error: null };
   }
@@ -364,6 +374,11 @@ export async function loadAuthUser(req: express.Request): Promise<{ user: User |
   const user = await getUserById(userId);
   if (!user) {
     return { user: null, error: null };
+  }
+  // V4.17.7：令牌版本校验 —— 改密 / 强制下线会使 users.token_version +1，
+  // 使已签发的旧 JWT 立即失效（此前 JWT 无状态，被盗令牌在 24h 内始终可用）。
+  if ((user.token_version ?? 0) !== tokenVersion) {
+    return { user: null, error: { code: 'TOKEN_REVOKED', message: '登录状态已失效，请重新登录', status: 401 } };
   }
   // V4.1.0：L3 限时封禁（banned_until 非空）已到期则自愈清除并放行，永久封禁维持 401
   if (user.banned_at) {
@@ -467,8 +482,10 @@ export async function changePassword(userId: string, oldPassword: string, newPas
 
   const newPasswordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
 
+  // V4.17.7：改密时 token_version +1，使所有已签发的旧 JWT 立即失效。
+  // 与管理员侧（adminService 改密 tv+1）口径一致，补齐用户侧长期缺失的能力。
   await db.run(
-    'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
+    'UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 0) + 1, updated_at = ? WHERE id = ?',
     newPasswordHash,
     new Date().toISOString(),
     userId

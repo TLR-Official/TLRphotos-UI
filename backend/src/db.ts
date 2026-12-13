@@ -571,6 +571,18 @@ const initSchema = async () => {
     await db.run('ALTER TABLE users ADD COLUMN last_email_verified_at TEXT');
   } catch {}
 
+  // V4.17.7 安全：用户令牌版本号，用于「改密 / 强制下线」时立即作废已签发的 JWT。
+  //
+  // 背景：JWT 无状态、有效期 24h，此前改密只删「记住我」会话（V4.17.3），
+  // 被盗的 JWT 在剩余有效期内依然可用。管理员侧早已有该机制
+  // （admin_users.token_version，改密时 +1 使旧 token 立即失效），
+  // 用户侧一直缺失。此处补齐：JWT 载荷携带 tv，校验时与库中值比对，
+  // 不一致即视为已作废。存量 JWT 无 tv 字段，按 0 处理以保持兼容
+  // （下次改密/强制下线后才失效）。
+  try {
+    await db.run('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+  } catch {}
+
   // V3.2.0 飞机注册号（新上传必填，供全局检索与审核校验；存量数据允许 NULL）
   try {
     await db.run('ALTER TABLE photos ADD COLUMN registration_number TEXT');
