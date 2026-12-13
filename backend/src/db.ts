@@ -20,6 +20,60 @@ const dbPath = process.env.DB_PATH ?? path.join(__dirname, '../data/database.db'
 export let db: Database;
 
 /**
+ * 进程内事务串行化队列（V4.17.4）。
+ *
+ * 背景：本项目使用**单一** sqlite 连接（`export let db`），node-sqlite3 只保证
+ * 单条语句串行，**不保证事务区间独占**。历史上多处写成
+ * `await db.exec('BEGIN'); ... await ...; await db.exec('COMMIT')`，
+ * 中间的每个 await 都是让出点：
+ *   A: BEGIN → (await) ────────────────────→ COMMIT
+ *   B:            BEGIN → ... → ROLLBACK
+ * 此时 B 的 `BEGIN` 会报 "cannot start a transaction within a transaction"，
+ * 而 B 的 catch 里 `ROLLBACK` 回滚的是 **A 尚未提交的事务** ——
+ * A 的写入凭空消失。注册路径尤其危险：A 的用户 INSERT 被回滚后，
+ * 其 `consumeInviteCode` 在自动提交下单独生效，造成「邀请码被消耗但没有用户」。
+ *
+ * 本模块提供 `withTransaction()`，用进程内 Promise 队列把所有显式事务串行化，
+ * 从根本上消除交错。**注意不可嵌套调用**（内层会等待外层释放而死锁），
+ * 需要多表写入时请合并进同一个 withTransaction 回调。
+ */
+let transactionChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * 在独占事务中执行异步回调（串行化，禁止嵌套）。
+ *
+ * @param fn 事务体，其内的所有 db 操作都属于同一事务
+ * @returns 回调的返回值
+ *
+ * @example
+ * await withTransaction(async () => {
+ *   await db.run('INSERT ...');
+ *   await db.run('UPDATE ...');
+ * });
+ */
+export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  // 排队：等前一个事务结束（无论成败）再开始
+  const run = transactionChain.then(async () => {
+    await db.exec('BEGIN IMMEDIATE TRANSACTION');
+    try {
+      const result = await fn();
+      await db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        await db.exec('ROLLBACK');
+      } catch {
+        // 回滚失败（例如事务已被 SQLite 自动中止）不应掩盖原始错误
+      }
+      throw err;
+    }
+  });
+  // 链上挂一个吞掉错误的尾巴，避免一次失败导致后续事务永久排队
+  transactionChain = run.catch(() => undefined);
+  return run;
+}
+
+/**
  * 论坛三大基础板块（V4.0.0 收敛）：航空 / 铁路 / 公路。
  * 单一事实来源，同时供以下三处使用：
  * - db.ts seedMockData：initDb 时按名判断缺则插入（幂等）

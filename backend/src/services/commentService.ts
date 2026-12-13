@@ -410,31 +410,88 @@ export async function listRootComments(
     [params.subjectType, params.subjectId]
   )) as CommentArchiveRow[];
 
+  // V4.17.4 性能修复：消除评论列表的 N+1 查询。
+  //
+  // 历史实现按楼主逐个执行 4 条查询（回复计数 / 回复列表 / 回复点赞态 / 楼主点赞态），
+  // page_size=20 时约 83 条 SQL，page_size=50 时约 203 条；而正常应为 4~5 条。
+  // 在唯一 sqlite 连接上串行执行，直接放大了评论区的首屏延迟。
+  //
+  // 现改为「批量取本页所有楼主的回复 → 内存分组」：
+  //   1) 一次查出本页全部楼主的回复计数（GROUP BY root_id）
+  //   2) 一次查出本页全部楼主的可见回复（用窗口函数按 root_id 分组限条）
+  //   3) 一次批量查询所有涉及评论（楼主 + 回复）的点赞态
+  const rootIds = roots.map((r) => r.id);
   const items: RootCommentSummary[] = [];
+
+  if (rootIds.length === 0) {
+    return {
+      items,
+      archiveThreads,
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
+  }
+
+  const rootPlaceholders = rootIds.map(() => '?').join(',');
+
+  // 1) 各楼主的回复总数（一次 GROUP BY）
+  const replyCountRows = (await database.all(
+    `SELECT root_id, COUNT(*) AS c FROM comments
+      WHERE root_id IN (${rootPlaceholders}) AND depth > 1
+      GROUP BY root_id`,
+    rootIds
+  )) as Array<{ root_id: string; c: number }>;
+  const replyCountMap = new Map(replyCountRows.map((r) => [r.root_id, r.c]));
+
+  // 2) 各楼主的可见回复（每楼最多 THREAD_REPLY_LIMIT + 1 条，用于探测是否超限）。
+  //    使用窗口函数按 root_id 分区、created_at 升序编号，再取前 N 条。
+  //    SQLite 3.25+ 支持窗口函数（node-sqlite3 5.x 捆绑版本满足要求）。
+  const replyRowsAll = (await database.all(
+    `SELECT * FROM (
+       SELECT c.*,
+              ROW_NUMBER() OVER (PARTITION BY c.root_id ORDER BY c.created_at ASC) AS rn
+         FROM comments c
+        WHERE c.root_id IN (${rootPlaceholders}) AND c.depth > 1
+     ) WHERE rn <= ?
+     ORDER BY root_id, created_at ASC`,
+    [...rootIds, THREAD_REPLY_LIMIT + 1]
+  )) as Array<CommentRow & { rn: number }>;
+
+  // 按 root_id 分组
+  const repliesByRoot = new Map<string, Array<CommentRow & { rn: number }>>();
+  for (const row of replyRowsAll) {
+    const list = repliesByRoot.get(row.root_id);
+    if (list) list.push(row);
+    else repliesByRoot.set(row.root_id, [row]);
+  }
+
+  // 3) 一次性批量查询本页所有评论（楼主 + 回复）的点赞态
+  const allIds = [...rootIds, ...replyRowsAll.map((r) => r.id)];
+  const likedSet = new Set<string>();
+  if (viewerId && allIds.length > 0) {
+    const idPlaceholders = allIds.map(() => '?').join(',');
+    const likes = (await database.all(
+      `SELECT comment_id FROM comment_likes WHERE user_id = ? AND comment_id IN (${idPlaceholders})`,
+      [viewerId, ...allIds]
+    )) as Array<{ comment_id: string }>;
+    for (const l of likes) likedSet.add(l.comment_id);
+  }
+
   for (const root of roots) {
-    const totalReplyRow = (await database.get(
-      'SELECT COUNT(*) AS c FROM comments WHERE root_id = ? AND depth > 1',
-      [root.id]
-    )) as { c: number };
+    const allReplies = repliesByRoot.get(root.id) ?? [];
+    const hasMoreReplies = allReplies.length > THREAD_REPLY_LIMIT;
+    const visibleReplies = hasMoreReplies ? allReplies.slice(0, THREAD_REPLY_LIMIT) : allReplies;
 
-    // 多取 1 条探测是否超限
-    const replyRows = (await database.all(
-      `SELECT * FROM comments
-        WHERE root_id = ? AND depth > 1
-        ORDER BY created_at ASC
-        LIMIT ?`,
-      [root.id, THREAD_REPLY_LIMIT + 1]
-    )) as CommentRow[];
-
-    const hasMoreReplies = replyRows.length > THREAD_REPLY_LIMIT;
-    const visibleReplies = hasMoreReplies ? replyRows.slice(0, THREAD_REPLY_LIMIT) : replyRows;
-    const repliesWithLike = await attachLikeState(database, visibleReplies, viewerId);
-
-    const rootsWithLike = await attachLikeState(database, [root], viewerId);
     items.push({
-      ...rootsWithLike[0],
-      replies: repliesWithLike,
-      total_reply_count: totalReplyRow.c,
+      ...root,
+      is_liked: likedSet.has(root.id),
+      replies: visibleReplies.map((r) => ({
+        ...r,
+        is_liked: likedSet.has(r.id),
+      })),
+      total_reply_count: replyCountMap.get(root.id) ?? 0,
       has_more_replies: hasMoreReplies,
     });
   }

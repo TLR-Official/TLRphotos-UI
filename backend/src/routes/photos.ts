@@ -9,7 +9,7 @@ import express from 'express';
 import multer from 'multer';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { db } from '../db';
+import { db, withTransaction } from '../db';
 import { generatePresignedUploadUrl, getFileUrl, deleteFromOSS, objectExists } from '../services/ossService';
 import { processImage, uploadProcessedImages, WatermarkConfig, disposeProcessedBuffers } from '../services/imageService';
 import {
@@ -1452,16 +1452,17 @@ router.post('/upload/complete', uploadMetaLimiter, requireVerifiedEmail, async (
       created_at: new Date().toISOString(),
     };
 
-    // 使用事务包装 ID 生成、照片插入与凭证消费，防止并发上传导致 ID 冲突或重复消费
-    // BEGIN IMMEDIATE 立即获取写锁，串行化并发写入请求
-    await db.exec('BEGIN IMMEDIATE TRANSACTION');
-    let newId: string;
-    try {
-      // 生成自增 ID：查询当前最大数值 ID 并 +1，补齐 6 位前导零
-      const maxIdResult = await db.get("SELECT id FROM photos ORDER BY CAST(id AS INTEGER) DESC LIMIT 1");
+    // V4.17.4：改用 withTransaction 串行化（原手写 BEGIN IMMEDIATE 跨 await，
+    // 与其它请求交错时可能被对方的 ROLLBACK 波及，导致照片未入库但凭证已消费）。
+    // 同时把 ID 生成从「ORDER BY CAST(id AS INTEGER) DESC LIMIT 1」（全表扫描 + 排序）
+    // 改为 MAX(id)（走主键索引，O(log n)）—— 原写法在写锁持有期间执行，
+    // 照片越多越慢，会阻塞其它写请求。
+    let newId = '';
+    await withTransaction(async () => {
+      const maxIdResult = await db.get('SELECT MAX(id) AS id FROM photos');
       let currentMaxId = 0;
       if (maxIdResult?.id) {
-        const parsed = parseInt(maxIdResult.id, 10);
+        const parsed = parseInt(String(maxIdResult.id), 10);
         if (!isNaN(parsed) && parsed > 0) {
           currentMaxId = parsed;
         }
@@ -1512,16 +1513,7 @@ router.post('/upload/complete', uploadMetaLimiter, requireVerifiedEmail, async (
         key,
       ]);
 
-      await db.exec('COMMIT');
-    } catch (txError) {
-      // 事务失败时回滚，避免锁残留
-      try {
-        await db.exec('ROLLBACK');
-      } catch (rollbackErr) {
-        console.error('Failed to rollback transaction:', rollbackErr);
-      }
-      throw txError;
-    }
+    });
 
     // V4.13.0：登记异步水印/压缩任务；PHOTO_ASYNC_PROCESSING=off 时内联处理（排障降级）
     const taskId = await createPhotoTask(db, newId, key, objectInfo.size);

@@ -13,7 +13,7 @@
  *              仅存在一条未使用记录（createCodeRecord 先作废旧记录再插入新记录）。
  */
 import crypto from 'crypto';
-import { db } from '../db';
+import { db, withTransaction } from '../db';
 
 /** 验证码有效期：10 分钟 */
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -62,8 +62,10 @@ export async function createCodeRecord(
   const nowIso = new Date().toISOString();
   const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
 
-  await db.exec('BEGIN');
-  try {
+  // V4.17.4 一致性修复：改用 withTransaction 串行化，避免与并发请求的事务交错。
+  // 原手写 BEGIN/COMMIT 在共享单连接上可能被其他请求的 ROLLBACK 波及，
+  // 造成「旧码已作废但新码未写入」的中间态（用户收不到可用验证码）。
+  await withTransaction(async () => {
     // 作废旧记录：同 target+scene 任一时刻仅保留一条未使用验证码
     await db.run(
       'UPDATE verification_codes SET used_at = ? WHERE target = ? AND scene = ? AND used_at IS NULL',
@@ -74,11 +76,7 @@ export async function createCodeRecord(
        VALUES (?, ?, 'mail', ?, ?, 0, ?, NULL, ?, ?)`,
       [id, target, scene, hashCode(code), expiresAt, ip, nowIso]
     );
-    await db.exec('COMMIT');
-  } catch (err) {
-    await db.exec('ROLLBACK');
-    throw err;
-  }
+  });
 
   return code;
 }
@@ -121,21 +119,49 @@ export async function verifyCode(
   const matched = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 
   if (!matched) {
-    const attempts = row.attempts + 1;
-    if (attempts >= MAX_ATTEMPTS) {
-      // 错误尝试达上限：计数并同步作废该验证码，杜绝继续暴力尝试
-      await db.run('UPDATE verification_codes SET attempts = ?, used_at = ? WHERE id = ?', [
-        attempts,
-        new Date().toISOString(),
-        row.id,
-      ]);
+    // V4.17.4 安全修复：尝试计数改为**条件原子更新**。
+    //
+    // 历史实现是「SELECT attempts → 判断 → UPDATE attempts = row.attempts + 1」，
+    // 读改写分离。并发提交 N 个错误码时，所有请求读到同一个 attempts 值，
+    // 各自写回同一个 +1 结果 —— 一轮 N 次猜测只消耗 1 次计数，
+    // 使「每码最多 5 次」退化为「5 × 并发数」，显著放大 OTP 爆破空间。
+    //
+    // 现改为单条带条件的 UPDATE，并以 changes 判定是否成功占用一次尝试：
+    // 只有 attempts < MAX_ATTEMPTS 且未被使用/作废的行才会被更新，
+    // 并发下由 SQLite 的行级写锁保证互斥，超出上限的请求拿不到 changes。
+    const lockedAt = new Date().toISOString();
+    const inc = await db.run(
+      `UPDATE verification_codes
+          SET attempts = attempts + 1,
+              used_at = CASE WHEN attempts + 1 >= ? THEN ? ELSE used_at END
+        WHERE id = ? AND used_at IS NULL AND attempts < ?`,
+      [MAX_ATTEMPTS, lockedAt, row.id, MAX_ATTEMPTS]
+    );
+
+    if ((inc.changes ?? 0) === 0) {
+      // 并发中已被其他请求消耗完次数，或该码已作废
       return { ok: false, error: 'OTP_LOCKED' };
     }
-    await db.run('UPDATE verification_codes SET attempts = ? WHERE id = ?', [attempts, row.id]);
+
+    // 回读一次判断是否刚好达到上限（用于返回准确错误码）
+    const after = await db.get('SELECT attempts FROM verification_codes WHERE id = ?', [row.id]) as
+      | { attempts: number }
+      | undefined;
+    if ((after?.attempts ?? 0) >= MAX_ATTEMPTS) {
+      return { ok: false, error: 'OTP_LOCKED' };
+    }
     return { ok: false, error: 'OTP_MISMATCH' };
   }
 
-  await db.run('UPDATE verification_codes SET used_at = ? WHERE id = ?', [new Date().toISOString(), row.id]);
+  // 校验成功：同样用条件更新，保证同一验证码在并发下只能被成功消费一次
+  const consumed = await db.run(
+    'UPDATE verification_codes SET used_at = ? WHERE id = ? AND used_at IS NULL',
+    [new Date().toISOString(), row.id]
+  );
+  if ((consumed.changes ?? 0) === 0) {
+    // 并发中已被另一请求消费
+    return { ok: false, error: 'OTP_LOCKED' };
+  }
   return { ok: true };
 }
 

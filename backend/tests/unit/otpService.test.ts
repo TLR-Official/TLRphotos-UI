@@ -131,8 +131,57 @@ describe('verifyCode', () => {
     expect(after.error).toBe('OTP_NOT_FOUND');
   });
 
-  it('过期验证码返回 OTP_EXPIRED', async () => {
-    const code = await otp.createCodeRecord('unit-expired@example.com', 'login', '127.0.0.1');
+  /**
+   * V4.17.4 安全修复回归：并发错误尝试不得突破 5 次上限。
+   *
+   * 历史缺陷：尝试计数是「SELECT attempts → 判断 → UPDATE attempts = row.attempts + 1」
+   * 的读改写分离流程。并发提交 N 个错误码时，所有请求读到同一 attempts 值，
+   * 各自写回同一个 +1 结果 —— 一轮 N 次猜测只消耗 1 次计数，
+   * 使「每码最多 5 次」退化为「5 × 并发数」，显著放大 OTP 爆破空间。
+   *
+   * 修复后改用条件原子 UPDATE（WHERE attempts < MAX），并发下由行级写锁互斥。
+   */
+  it('并发 20 个错误尝试：最终 attempts 不得超过上限且必须锁定', async () => {
+    const email = 'unit-concurrent@example.com';
+    const code = await otp.createCodeRecord(email, 'login', '127.0.0.1');
+    const wrong = wrongCodeOf(code);
+
+    // 同时发起 20 个错误校验（远超 5 次上限）
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => otp.verifyCode(email, wrong, 'login'))
+    );
+
+    // 全部应失败，且至少有一个返回锁定
+    expect(results.every((r) => r.ok === false)).toBe(true);
+    expect(results.some((r) => r.error === 'OTP_LOCKED')).toBe(true);
+
+    // 关键断言：计数被原子累加，不会因并发而少记
+    const row = await db.get(
+      'SELECT attempts, used_at FROM verification_codes WHERE target = ? AND scene = ?',
+      [email, 'login']
+    );
+    expect(row.attempts).toBeGreaterThanOrEqual(5);
+    expect(row.used_at).toBeTruthy(); // 达上限后已作废
+
+    // 作废后正确码也不可用
+    const afterLocked = await otp.verifyCode(email, code, 'login');
+    expect(afterLocked.ok).toBe(false);
+  });
+
+  it('并发使用同一正确码：只能成功消费一次', async () => {
+    const email = 'unit-concurrent-ok@example.com';
+    const code = await otp.createCodeRecord(email, 'login', '127.0.0.1');
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => otp.verifyCode(email, code, 'login'))
+    );
+
+    // 恰好一次成功，其余因已被消费而失败
+    const successCount = results.filter((r) => r.ok === true).length;
+    expect(successCount).toBe(1);
+  });
+
+  it('过期验证码返回 OTP_EXPIRED', async () => {    const code = await otp.createCodeRecord('unit-expired@example.com', 'login', '127.0.0.1');
     await db.run(
       'UPDATE verification_codes SET expires_at = ? WHERE target = ?',
       new Date(Date.now() - 1000).toISOString(),

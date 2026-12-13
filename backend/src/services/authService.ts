@@ -8,7 +8,7 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import type express from 'express';
-import { db } from '../db';
+import { db, withTransaction } from '../db';
 import { createSession, deleteUserSessions } from './cookieService';
 import { clearExpiredBan } from './penaltyService';
 import { checkInviteCodeUsable, consumeInviteCode } from './inviteCodeService';
@@ -150,8 +150,10 @@ export async function register(
   // 注册即完成邮箱确权：email_verified=1 且 last_email_verified_at=注册时刻（V3.2.0 周期锚点）
   const now = new Date().toISOString();
 
-  await db.exec('BEGIN IMMEDIATE TRANSACTION');
-  try {
+  // V4.17.4 一致性修复：改用 withTransaction 串行化。
+  // 原手写 BEGIN/COMMIT 跨多个 await，与其它请求的事务交错时，
+  // 本事务可能被对方的 ROLLBACK 回滚，导致「用户没建成但邀请码被消耗」。
+  await withTransaction(async () => {
     let inviteId: string | null = null;
     let userTitle: string | null = null;
     let titleGrantedAt: string | null = null;
@@ -188,12 +190,7 @@ export async function register(
       const consumed = await consumeInviteCode(inviteId);
       if (!consumed) throw new InviteCodeInvalidError();
     }
-
-    await db.exec('COMMIT');
-  } catch (error) {
-    await db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 
   const newUser = await getUserById(userId);
   if (!newUser) {
