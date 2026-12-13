@@ -59,10 +59,20 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
   const navigate = useNavigate();
   const [photo, setPhoto] = useState<AdminPhotoDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  // V4.17.0：审核详情页的主图切换。
+  // 历史实现让三个「水印图 / 预览图 / 原图」按钮把同一个值写回 photo 对象，
+  // 主图始终按固定优先级（水印图 > 预览图 > 原图）选取，点击完全无效果 ——
+  // 审核员无法查看原图细节（脏污/锐度判断的关键入口），等于该功能不存在。
+  const [imageVariant, setImageVariant] = useState<'watermarked' | 'preview' | 'original'>('watermarked');
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
+  // V4.17.0：拆分为「加载失败」与「操作失败」两种状态。
+  // 历史实现把「保存信息 / 通过 / 拒绝」的业务失败也写进 error，而渲染分支
+  // `if (error || !photo)` 会整页替换为错误页 —— 审核员因注册号格式不合法点保存，
+  // 就被踢出详情页，已填写的草稿与驳回理由全部丢失。操作失败应走行内提示。
+  const [loadError, setLoadError] = useState('');
   // 管理员 Token：用于加载需要鉴权的未审核照片图片
   const adminToken = getAdminToken();
 
@@ -122,7 +132,7 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
   /** 拉取照片详情 */
   const fetchDetail = async () => {
     setLoading(true);
-    setError('');
+    setLoadError('');
     setNotice('');
     if (!id) return;
 
@@ -149,9 +159,9 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
       setMetaDirty(false);
     } else if (!result.success && result.message && result.message.includes('分区')) {
       // 后端返回 403：当前管理员无权访问该照片所属分区
-      setError('forbidden_zone');
+      setLoadError('forbidden_zone');
     } else {
-      setError(result.message || '加载失败');
+      setLoadError(result.message || '加载失败');
     }
     setLoading(false);
   };
@@ -375,10 +385,11 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
   }
 
   // 错误态
-  if (error || !photo) {
+  // 仅「加载失败」才整页替换；业务操作失败走行内提示，不踢出详情页
+  if (loadError || !photo) {
     return (
       <div className="text-center py-20">
-        <p className="text-red-500 mb-4">{error || '照片不存在'}</p>
+        <p className="text-red-500 mb-4">{loadError || '照片不存在'}</p>
         <button
           onClick={() => navigate('/admin/photos')}
           className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg"
@@ -389,13 +400,31 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
     );
   }
 
-  // 确定要展示的主图：水印图 > 预览图 > 原图
+  // 确定要展示的主图：按用户选择的 variant 取，缺失时逐级回退
+  // （水印图 → 预览图 → 原图），保证任何数据形态下都有图可看。
   const mainImage =
-    photo.watermarked_url || photo.preview_url || photo.original_url;
+    (imageVariant === 'original'
+      ? photo.original_url
+      : imageVariant === 'preview'
+        ? photo.preview_url || photo.original_url
+        : photo.watermarked_url || photo.preview_url || photo.original_url) || photo.original_url;
 
   return (
     <div className="max-w-6xl mx-auto">
       <MobileReadOnlyNotice />
+      {/* 操作失败行内提示：保存/通过/拒绝等业务失败不再整页替换，保留表单与草稿 */}
+      {error && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+          <p className="text-sm text-red-700">{error}</p>
+          <button
+            onClick={() => setError('')}
+            className="text-sm text-red-600 hover:text-red-800 shrink-0"
+            aria-label="关闭提示"
+          >
+            关闭
+          </button>
+        </div>
+      )}
       {/* 顶部：返回按钮 + 标题 + 状态徽章 */}
       <div className="flex items-center justify-between mb-6">
         <button
@@ -471,10 +500,8 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
             {photo.watermarked_url && (
               <ThumbButton
                 src={photo.watermarked_url}
-                active={mainImage === photo.watermarked_url}
-                onClick={() =>
-                  setPhoto({ ...photo, watermarked_url: photo.watermarked_url! })
-                }
+                active={imageVariant === 'watermarked'}
+                onClick={() => setImageVariant('watermarked')}
                 label="水印图"
                 authToken={adminToken || undefined}
               />
@@ -482,20 +509,16 @@ export function PhotoDetailPage({ id, currentAdmin }: { id: string; currentAdmin
             {photo.preview_url && (
               <ThumbButton
                 src={photo.preview_url}
-                active={mainImage === photo.preview_url}
-                onClick={() =>
-                  setPhoto({ ...photo, preview_url: photo.preview_url! })
-                }
+                active={imageVariant === 'preview'}
+                onClick={() => setImageVariant('preview')}
                 label="预览图"
                 authToken={adminToken || undefined}
               />
             )}
             <ThumbButton
               src={photo.original_url}
-              active={mainImage === photo.original_url}
-              onClick={() =>
-                setPhoto({ ...photo, original_url: photo.original_url })
-              }
+              active={imageVariant === 'original'}
+              onClick={() => setImageVariant('original')}
               label="原图"
               authToken={adminToken || undefined}
             />

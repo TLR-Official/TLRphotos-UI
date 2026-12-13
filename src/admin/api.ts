@@ -30,21 +30,12 @@ export function getAdminToken() {
   return token;
 }
 
-/**
- * 管理员登录（V2.0.0：全角色单阶段）
- * 密码与 Turnstile 校验通过即签发 token。
- * @param username 用户名
- * @param password 密码
- * @param turnstileToken Turnstile 人机验证令牌（action=admin_login）
- * @returns 登录响应
- */
 export async function login(username: string, password: string, turnstileToken: string): Promise<LoginResponse> {
-  const response = await fetch(`${API_BASE}/login`, {
+  return safeFetch(`${API_BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password, turnstile_token: turnstileToken }),
   });
-  return response.json();
 }
 
 /**
@@ -61,7 +52,7 @@ export async function changeMyPassword(
   confirmPassword: string,
   turnstileToken: string
 ): Promise<ChangePasswordResponse> {
-  const response = await fetch(`${API_BASE}/me/password`, {
+  return safeFetch(`${API_BASE}/me/password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
@@ -71,7 +62,6 @@ export async function changeMyPassword(
       turnstile_token: turnstileToken,
     }),
   });
-  return response.json();
 }
 
 /**
@@ -83,10 +73,9 @@ export async function getCurrentAdmin(): Promise<{ success: boolean; admin?: Adm
   if (!token) {
     return { success: false, message: '未登录' };
   }
-  const response = await fetch(`${API_BASE}/me`, {
+  return safeFetch(`${API_BASE}/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -102,12 +91,11 @@ export async function createAdmin(data: {
   role: 'zone_master' | 'zone_auditor';
   zone: string;
 }): Promise<{ success: boolean; admin?: AdminUser; message?: string }> {
-  const response = await fetch(`${API_BASE}/users`, {
+  return safeFetch(`${API_BASE}/users`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -119,10 +107,9 @@ export async function getAdminUsers(role?: string, zone?: string): Promise<{ suc
   const params = new URLSearchParams();
   if (role) params.set('role', role);
   if (zone) params.set('zone', zone);
-  const response = await fetch(`${API_BASE}/users?${params}`, {
+  return safeFetch(`${API_BASE}/users?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 分区（标签分类）信息 */
@@ -139,10 +126,9 @@ export interface Zone {
  * 用于管理后台创建/编辑管理员时的分区下拉选择
  */
 export async function getZones(): Promise<{ success: boolean; data?: Zone[] }> {
-  const response = await fetch(`${API_BASE}/zones`, {
+  return safeFetch(`${API_BASE}/zones`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -152,12 +138,11 @@ export async function getZones(): Promise<{ success: boolean; data?: Zone[] }> {
  * @param data 待更新字段
  */
 export async function updateAdmin(id: string, data: Partial<Pick<AdminUser, 'email' | 'name' | 'role' | 'zone' | 'is_active'>>): Promise<{ success: boolean; admin?: AdminUser; message?: string }> {
-  const response = await fetch(`${API_BASE}/users/${id}`, {
+  return safeFetch(`${API_BASE}/users/${id}`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -165,11 +150,10 @@ export async function updateAdmin(id: string, data: Partial<Pick<AdminUser, 'ema
  * @param id 管理员 id
  */
 export async function deleteAdmin(id: string): Promise<{ success: boolean; message?: string }> {
-  const response = await fetch(`${API_BASE}/users/${id}`, {
+  return safeFetch(`${API_BASE}/users/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -180,10 +164,9 @@ export async function deleteAdmin(id: string): Promise<{ success: boolean; messa
  * @param pageSize 每页数量（默认 20）
  */
 export async function getPendingPhotos(page = 1, pageSize = 20): Promise<{ success: boolean; data?: AdminPhoto[]; pagination?: { page: number; pageSize: number; total: number }; next_photo_id?: string | null; message?: string }> {
-  const response = await fetch(`${API_BASE}/photos/pending?page=${page}&pageSize=${pageSize}`, {
+  return safeFetch(`${API_BASE}/photos/pending?page=${page}&pageSize=${pageSize}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -192,10 +175,9 @@ export async function getPendingPhotos(page = 1, pageSize = 20): Promise<{ succe
  * @param id 照片 id
  */
 export async function getPhotoDetail(id: string): Promise<{ success: boolean; data?: AdminPhotoDetail; message?: string }> {
-  const response = await fetch(`${API_BASE}/photos/${id}`, {
+  return safeFetch(`${API_BASE}/photos/${id}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -208,12 +190,11 @@ export async function approvePhoto(
   id: string,
   featured = false,
 ): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/photos/${id}/approve`, {
+  return safeFetch(`${API_BASE}/photos/${id}/approve`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ featured }),
   });
-  return response.json();
 }
 
 /**
@@ -226,12 +207,11 @@ export async function updatePhotoMeta(
   id: string,
   payload: UpdatePhotoMetaPayload
 ): Promise<{ success: boolean; data?: AdminPhotoDetail; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/photos/${id}`, {
+  return safeFetch(`${API_BASE}/photos/${id}`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  return response.json();
 }
 
 /**
@@ -240,20 +220,18 @@ export async function updatePhotoMeta(
  * @param reason 拒绝原因（可选）
  */
 export async function rejectPhoto(id: string, reason?: string): Promise<{ success: boolean; message?: string }> {
-  const response = await fetch(`${API_BASE}/photos/${id}/reject`, {
+  return safeFetch(`${API_BASE}/photos/${id}/reject`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ reason }),
   });
-  return response.json();
 }
 
 /** 获取照片审核分布统计（待审核 / 已通过 / 已拒绝） */
 export async function getPhotoStats(): Promise<{ success: boolean; data?: AuditStats }> {
-  const response = await fetch(`${API_BASE}/photos/stats`, {
+  return safeFetch(`${API_BASE}/photos/stats`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -264,12 +242,11 @@ export async function getPhotoStats(): Promise<{ success: boolean; data?: AuditS
  * @param reason 召回原因（超窗必填）
  */
 export async function recallPhoto(id: string, reason?: string): Promise<{ success: boolean; message?: string; code?: string; data?: { silent: boolean } }> {
-  const response = await fetch(`${API_BASE}/photos/${id}/recall`, {
+  return safeFetch(`${API_BASE}/photos/${id}/recall`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(reason ? { reason } : {}),
   });
-  return response.json();
 }
 
 /**
@@ -282,12 +259,11 @@ export async function confirmPhotoHot(
   id: string,
   days = 30,
 ): Promise<{ success: boolean; message?: string; data?: { is_hot_confirmed: number; hot_expires_at?: string | null } }> {
-  const response = await fetch(`${API_BASE}/photos/${id}/hot`, {
+  return safeFetch(`${API_BASE}/photos/${id}/hot`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ days }),
   });
-  return response.json();
 }
 
 /**
@@ -305,12 +281,11 @@ export async function setPhotoFeatured(
   code?: string;
   data?: { is_featured: number; featured_at?: string | null };
 }> {
-  const response = await fetch(`${API_BASE}/photos/${id}/featured`, {
+  return safeFetch(`${API_BASE}/photos/${id}/featured`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ featured }),
   });
-  return response.json();
 }
 
 /**
@@ -321,11 +296,10 @@ export async function setPhotoFeatured(
 export async function deleteAdminPhoto(
   id: string,
 ): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/photos/${id}`, {
+  return safeFetch(`${API_BASE}/photos/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -334,12 +308,11 @@ export async function deleteAdminPhoto(
  * @param assigneeId 审核员管理员 ID（须为启用状态的 zone_auditor / zone_master）
  */
 export async function assignPhoto(id: string, assigneeId: string): Promise<{ success: boolean; message?: string; data?: { assigned_to: string; assignee_name: string } }> {
-  const response = await fetch(`${API_BASE}/photos/${id}/assign`, {
+  return safeFetch(`${API_BASE}/photos/${id}/assign`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ assignee_id: assigneeId }),
   });
-  return response.json();
 }
 
 /**
@@ -351,10 +324,9 @@ export async function assignPhoto(id: string, assigneeId: string): Promise<{ suc
 export async function getMyAudits(page = 1, pageSize = 20, status?: string): Promise<{ success: boolean; data?: AdminPhoto[]; pagination?: { page: number; pageSize: number; total: number }; message?: string }> {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (status) params.set('status', status);
-  const response = await fetch(`${API_BASE}/my-audits?${params}`, {
+  return safeFetch(`${API_BASE}/my-audits?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -366,10 +338,9 @@ export async function getMyAudits(page = 1, pageSize = 20, status?: string): Pro
 export async function getAppeals(status?: AppealStatus, page = 1, pageSize = 20): Promise<{ success: boolean; data?: Appeal[]; pagination?: { page: number; pageSize: number; total: number }; message?: string }> {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (status) params.set('status', status);
-  const response = await fetch(`${API_BASE}/appeals?${params}`, {
+  return safeFetch(`${API_BASE}/appeals?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -387,14 +358,12 @@ export async function decideAppeal(
   response: string,
   reviewerFault: 'none' | 'mistake' | 'violation' = 'none'
 ): Promise<{ success: boolean; message?: string; data?: { appeal_id: string; status: string; reviewer_fault?: string } }> {
-  const res = await fetch(`${API_BASE}/appeals/${id}/decide`, {
+  return safeFetch(`${API_BASE}/appeals/${id}/decide`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ decision, response, reviewer_fault: reviewerFault }),
   });
-  return res.json();
 }
-
 /**
  * 审核员处分记录（V4.1.2-beta.3，仅 super）
  * 由申诉裁决判定审核员有责时自动写入：severity=warning（审核失误）/ penalty（审核违规）。
@@ -402,10 +371,9 @@ export async function decideAppeal(
  * @param pageSize 每页数量
  */
 export async function getAdminWarnings(page = 1, pageSize = 20): Promise<{ success: boolean; data?: AdminWarning[]; pagination?: { page: number; pageSize: number; total: number }; message?: string }> {
-  const response = await fetch(`${API_BASE}/warnings?page=${page}&pageSize=${pageSize}`, {
+  return safeFetch(`${API_BASE}/warnings?page=${page}&pageSize=${pageSize}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 // ============================================================================
@@ -414,10 +382,9 @@ export async function getAdminWarnings(page = 1, pageSize = 20): Promise<{ succe
 
 /** 获取论坛板块列表（含停用板块） */
 export async function getAdminForumBoards(): Promise<{ success: boolean; data?: ForumBoard[]; message?: string }> {
-  const response = await fetch(`${API_BASE}/forum/boards`, {
+  return safeFetch(`${API_BASE}/forum/boards`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -426,12 +393,11 @@ export async function getAdminForumBoards(): Promise<{ success: boolean; data?: 
  * @param name 板块名称
  */
 export async function createForumBoard(name: string): Promise<{ success: boolean; data?: { id: string; name: string; existed: boolean }; code?: string; message?: string }> {
-  const response = await fetch(`${API_BASE}/forum/boards`, {
+  return safeFetch(`${API_BASE}/forum/boards`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   });
-  return response.json();
 }
 
 /**
@@ -443,12 +409,11 @@ export async function updateForumBoard(
   id: string,
   patch: Partial<Pick<ForumBoard, 'name' | 'description' | 'icon' | 'sort_order' | 'is_active'>>
 ): Promise<{ success: boolean; code?: string; message?: string }> {
-  const response = await fetch(`${API_BASE}/forum/boards/${id}`, {
+  return safeFetch(`${API_BASE}/forum/boards/${id}`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
-  return response.json();
 }
 
 /**
@@ -456,11 +421,10 @@ export async function updateForumBoard(
  * @param id 板块 id
  */
 export async function deleteForumBoard(id: string): Promise<{ success: boolean; code?: string; message?: string }> {
-  const response = await fetch(`${API_BASE}/forum/boards/${id}`, {
+  return safeFetch(`${API_BASE}/forum/boards/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -468,11 +432,10 @@ export async function deleteForumBoard(id: string): Promise<{ success: boolean; 
  * @param id 帖子 id
  */
 export async function togglePinThread(id: string): Promise<{ success: boolean; data?: { is_pinned: number }; message?: string }> {
-  const response = await fetch(`${API_BASE}/forum/threads/${id}/pin`, {
+  return safeFetch(`${API_BASE}/forum/threads/${id}/pin`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -480,11 +443,10 @@ export async function togglePinThread(id: string): Promise<{ success: boolean; d
  * @param id 帖子 id
  */
 export async function deleteForumThread(id: string): Promise<{ success: boolean; code?: string; message?: string }> {
-  const response = await fetch(`${API_BASE}/forum/threads/${id}`, {
+  return safeFetch(`${API_BASE}/forum/threads/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -497,8 +459,7 @@ export async function getForumThreads(params: { board_id?: string; sort?: 'lates
   if (params.sort) sp.set('sort', params.sort);
   sp.set('page', String(params.page ?? 1));
   sp.set('page_size', String(params.page_size ?? 20));
-  const response = await fetch(`/api/forum/threads?${sp.toString()}`);
-  return response.json();
+  return safeFetch(`/api/forum/threads?${sp.toString()}`);
 }
 
 
@@ -519,7 +480,10 @@ export async function penalizeUser(
   capabilities?: string[],
   days?: number
 ): Promise<{ success: boolean; message?: string; code?: string; data?: Penalty }> {
-  const response = await fetch(`${API_BASE}/users/${id}/penalty`, {
+  // V4.17.0 修复：此前该函数构造完请求后**没有 return**，
+  // 导致 createPenalty 的调用方永远拿到 undefined，无法判断处罚是否成功
+  // （处罚确认弹窗无法展示失败原因，成功后也无法读取 penalty 详情）。
+  return safeFetch(`${API_BASE}/users/${id}/penalty`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -529,7 +493,6 @@ export async function penalizeUser(
       ...(level === 2 || (level === 3 && days !== undefined) ? { days } : {}),
     }),
   });
-  return response.json();
 }
 
 /**
@@ -538,11 +501,10 @@ export async function penalizeUser(
  * @param id 处罚记录 id
  */
 export async function revokePenalty(id: string): Promise<{ success: boolean; message?: string; code?: string; data?: { id: string; level: number; revoked_at: string } }> {
-  const response = await fetch(`${API_BASE}/penalties/${id}/revoke`, {
+  return safeFetch(`${API_BASE}/penalties/${id}/revoke`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -550,10 +512,9 @@ export async function revokePenalty(id: string): Promise<{ success: boolean; mes
  * @param id 用户 id
  */
 export async function getUserPenalties(id: string): Promise<{ success: boolean; data?: Penalty[]; message?: string }> {
-  const response = await fetch(`${API_BASE}/users/${id}/penalties`, {
+  return safeFetch(`${API_BASE}/users/${id}/penalties`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -565,10 +526,9 @@ export async function getUserPenalties(id: string): Promise<{ success: boolean; 
 export async function getUsers(page = 1, pageSize = 20, keyword = ''): Promise<{ success: boolean; data?: User[]; pagination?: { page: number; pageSize: number; total: number } }> {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (keyword) params.set('keyword', keyword);
-  const response = await fetch(`${API_BASE}/users/list?${params}`, {
+  return safeFetch(`${API_BASE}/users/list?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -576,11 +536,10 @@ export async function getUsers(page = 1, pageSize = 20, keyword = ''): Promise<{
  * @param id 用户 id
  */
 export async function toggleUser(id: string): Promise<{ success: boolean; message?: string; data?: { is_active: number } }> {
-  const response = await fetch(`${API_BASE}/users/${id}/toggle`, {
+  return safeFetch(`${API_BASE}/users/${id}/toggle`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -592,12 +551,11 @@ export async function updateUserPermissions(
   id: string,
   perms: Partial<{ can_upload: number; can_view: number; can_download: number; can_like: number; can_comment: number; can_forum_post: number; can_ban_manage: number }>
 ): Promise<{ success: boolean; message?: string; code?: string; data?: Pick<User, 'can_upload' | 'can_view' | 'can_download' | 'can_like' | 'can_comment' | 'can_forum_post' | 'can_ban_manage'> }> {
-  const response = await fetch(`${API_BASE}/users/${id}/permissions`, {
+  return safeFetch(`${API_BASE}/users/${id}/permissions`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(perms),
   });
-  return response.json();
 }
 
 /**
@@ -612,12 +570,11 @@ export async function updateUserEmail(
   email: string,
   turnstileToken: string
 ): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/users/${id}/email`, {
+  return safeFetch(`${API_BASE}/users/${id}/email`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ email, turnstile_token: turnstileToken }),
   });
-  return response.json();
 }
 
 /**
@@ -630,12 +587,11 @@ export async function forceRenameUser(
   id: string,
   username: string,
 ): Promise<{ success: boolean; message?: string; code?: string; data?: { username: string } }> {
-  const response = await fetch(`${API_BASE}/users/${id}/username`, {
+  return safeFetch(`${API_BASE}/users/${id}/username`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ username }),
   });
-  return response.json();
 }
 
 /**
@@ -644,18 +600,16 @@ export async function forceRenameUser(
  * @param pageSize 每页数量（默认 50）
  */
 export async function getLogs(page = 1, pageSize = 50): Promise<{ success: boolean; data?: AdminLog[]; pagination?: { page: number; pageSize: number; total: number } }> {
-  const response = await fetch(`${API_BASE}/logs?page=${page}&pageSize=${pageSize}`, {
+  return safeFetch(`${API_BASE}/logs?page=${page}&pageSize=${pageSize}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 获取系统总览统计（用户数、照片数、今日上传数、待审核数） */
 export async function getStats(): Promise<{ success: boolean; data?: SystemStats; partial_error?: string }> {
-  const response = await fetch(`${API_BASE}/stats`, {
+  return safeFetch(`${API_BASE}/stats`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -663,10 +617,9 @@ export async function getStats(): Promise<{ success: boolean; data?: SystemStats
  * 检查关键数据一致性，返回 healthy 状态与 issues 列表
  */
 export async function getDashboardHealth(): Promise<{ success: boolean; data?: import('./types').DashboardHealth }> {
-  const response = await fetch(`${API_BASE}/dashboard/health`, {
+  return safeFetch(`${API_BASE}/dashboard/health`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -674,10 +627,9 @@ export async function getDashboardHealth(): Promise<{ success: boolean; data?: i
  * @returns ApiResponse<CoreMetrics>
  */
 export async function getCoreMetrics(): Promise<{ success: boolean; data?: CoreMetrics; message?: string }> {
-  const response = await fetch(`${API_BASE}/metrics`, {
+  return safeFetch(`${API_BASE}/metrics`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -685,10 +637,9 @@ export async function getCoreMetrics(): Promise<{ success: boolean; data?: CoreM
  * @returns verified 是否处于有效验证状态及到期时间
  */
 export async function getAdminVerificationStatus(): Promise<{ success: boolean; data?: { verified: boolean; verified_at?: string; expires_at?: string } }> {
-  const response = await fetch(`${API_BASE}/verification/status`, {
+  return safeFetch(`${API_BASE}/verification/status`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -697,12 +648,11 @@ export async function getAdminVerificationStatus(): Promise<{ success: boolean; 
  * @param turnstileToken Turnstile 一次性令牌
  */
 export async function submitAdminVerification(turnstileToken: string): Promise<{ success: boolean; message?: string }> {
-  const response = await fetch(`${API_BASE}/verification/verify`, {
+  return safeFetch(`${API_BASE}/verification/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ action: 'admin_user_admin', turnstile_token: turnstileToken }),
   });
-  return response.json();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -751,10 +701,9 @@ export interface NewsSavePayload {
  * @param pageSize 每页数量（默认 20，上限 50）
  */
 export async function getAdminNewsList(page = 1, pageSize = 20): Promise<{ success: boolean; data?: AdminNewsListData; message?: string }> {
-  const response = await fetch(`${API_BASE}/news?page=${page}&page_size=${pageSize}`, {
+  return safeFetch(`${API_BASE}/news?page=${page}&page_size=${pageSize}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -763,12 +712,11 @@ export async function getAdminNewsList(page = 1, pageSize = 20): Promise<{ succe
  * @returns 成功时 data.id 为新新闻 id；失败携带 code（TITLE_INVALID/CONTENT_REQUIRED/BOARD_NOT_ALLOWED/IMAGES_REQUIRED/AUTHORIZATION_REQUIRED/PHOTO_INVALID）
  */
 export async function createNews(data: NewsSavePayload): Promise<{ success: boolean; data?: { id: string }; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/news`, {
+  return safeFetch(`${API_BASE}/news`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -777,12 +725,11 @@ export async function createNews(data: NewsSavePayload): Promise<{ success: bool
  * @param data 同创建请求体
  */
 export async function updateNews(id: string, data: NewsSavePayload): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/news/${id}`, {
+  return safeFetch(`${API_BASE}/news/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -790,11 +737,10 @@ export async function updateNews(id: string, data: NewsSavePayload): Promise<{ s
  * @param id 新闻 id
  */
 export async function deleteNews(id: string): Promise<{ success: boolean; message?: string }> {
-  const response = await fetch(`${API_BASE}/news/${id}`, {
+  return safeFetch(`${API_BASE}/news/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -807,10 +753,9 @@ export async function deleteNews(id: string): Promise<{ success: boolean; messag
  * @param pageSize 每页数量（默认 20，上限 50）
  */
 export async function getAnnouncements(page = 1, pageSize = 20): Promise<{ success: boolean; data?: { items: Announcement[]; total: number; page: number; page_size: number }; message?: string }> {
-  const response = await fetch(`${API_BASE}/announcements?page=${page}&page_size=${pageSize}`, {
+  return safeFetch(`${API_BASE}/announcements?page=${page}&page_size=${pageSize}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -819,12 +764,11 @@ export async function getAnnouncements(page = 1, pageSize = 20): Promise<{ succe
  * @returns 失败携带 code（ANNOUNCEMENT_FIELDS_INVALID / ANNOUNCEMENT_DENIED）
  */
 export async function createAnnouncement(data: AnnouncementPayload): Promise<{ success: boolean; data?: { id: string }; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/announcements`, {
+  return safeFetch(`${API_BASE}/announcements`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -833,12 +777,11 @@ export async function createAnnouncement(data: AnnouncementPayload): Promise<{ s
  * @param data 同创建请求体
  */
 export async function updateAnnouncement(id: string, data: AnnouncementPayload): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/announcements/${id}`, {
+  return safeFetch(`${API_BASE}/announcements/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -847,11 +790,10 @@ export async function updateAnnouncement(id: string, data: AnnouncementPayload):
  * @returns data.is_active 为切换后的新状态
  */
 export async function toggleAnnouncement(id: string): Promise<{ success: boolean; data?: { is_active: number }; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/announcements/${id}/toggle`, {
+  return safeFetch(`${API_BASE}/announcements/${id}/toggle`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -859,11 +801,10 @@ export async function toggleAnnouncement(id: string): Promise<{ success: boolean
  * @param id 公告 id
  */
 export async function deleteAnnouncement(id: string): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/announcements/${id}`, {
+  return safeFetch(`${API_BASE}/announcements/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -883,10 +824,9 @@ export async function getInviteCodes(
 ): Promise<{ success: boolean; data?: { items: InviteCode[]; total: number; page: number; page_size: number }; message?: string }> {
   const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (keyword) params.set('keyword', keyword);
-  const response = await fetch(`${API_BASE}/invites?${params.toString()}`, {
+  return safeFetch(`${API_BASE}/invites?${params.toString()}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /**
@@ -896,12 +836,11 @@ export async function getInviteCodes(
 export async function createInviteCode(
   data: InviteCodePayload
 ): Promise<{ success: boolean; data?: InviteCode; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/invites`, {
+  return safeFetch(`${API_BASE}/invites`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -913,12 +852,11 @@ export async function updateInviteCode(
   id: string,
   data: InviteCodePayload
 ): Promise<{ success: boolean; data?: InviteCode; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/invites/${id}`, {
+  return safeFetch(`${API_BASE}/invites/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /**
@@ -926,11 +864,10 @@ export async function updateInviteCode(
  * @param id 邀请码 id
  */
 export async function deleteInviteCode(id: string): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${API_BASE}/invites/${id}`, {
+  return safeFetch(`${API_BASE}/invites/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // 站点内容管理（V4.15.0，Q13/Q14）：合作伙伴与规则文件，仅 super / news_editor
@@ -941,92 +878,149 @@ const SITE_CONTENT_BASE = '/api/admin/site-content';
 
 /** 获取合作伙伴管理列表（含已下线） */
 export async function getAdminPartners(): Promise<{ success: boolean; data?: PartnerItem[]; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/partners`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/partners`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 新建合作伙伴 */
 export async function createPartner(data: PartnerPayload): Promise<{ success: boolean; data?: { id: string }; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/partners`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/partners`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /** 编辑合作伙伴 */
 export async function updatePartner(id: string, data: PartnerPayload): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/partners/${id}`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/partners/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /** 合作伙伴上线/下线 */
 export async function togglePartner(id: string): Promise<{ success: boolean; data?: { is_active: number }; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/partners/${id}/toggle`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/partners/${id}/toggle`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 删除合作伙伴 */
 export async function deletePartner(id: string): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/partners/${id}`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/partners/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 获取规则文件管理列表（含已下线） */
 export async function getAdminRuleFiles(): Promise<{ success: boolean; data?: RuleFileItem[]; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/rule-files`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/rule-files`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 新建规则文件 */
 export async function createRuleFile(data: RuleFilePayload): Promise<{ success: boolean; data?: { id: string }; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/rule-files`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/rule-files`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /** 编辑规则文件 */
 export async function updateRuleFile(id: string, data: RuleFilePayload): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/rule-files/${id}`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/rule-files/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(data),
   });
-  return response.json();
 }
 
 /** 规则文件上线/下线（下线即撤销前端链接） */
 export async function toggleRuleFile(id: string): Promise<{ success: boolean; data?: { is_active: number }; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/rule-files/${id}/toggle`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/rule-files/${id}/toggle`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
 
 /** 删除规则文件 */
 export async function deleteRuleFile(id: string): Promise<{ success: boolean; message?: string; code?: string }> {
-  const response = await fetch(`${SITE_CONTENT_BASE}/rule-files/${id}`, {
+  return safeFetch(`${SITE_CONTENT_BASE}/rule-files/${id}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
-  return response.json();
 }
+
+/** 管理端请求超时（毫秒）。后端重启/Cloudflare 错误页时避免页面永久卡在「加载中」 */
+const ADMIN_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * 统一的安全请求封装（V4.17.0）。
+ *
+ * 历史问题：全文件 67 处直接 `await fetch(...)` 后 `return response.json()`，
+ * 既没有 try/catch 也没有超时。一旦断网、后端重启（502）或 Cloudflare 返回 HTML
+ * 错误页，`response.json()` 会抛异常，调用链没有 catch/finally，
+ * `setLoading(false)` 被跳过 → 后台各页面永久停在「加载中…」，
+ * 登录按钮永久「登录中...」，只能刷新整页。
+ *
+ * 本封装保证：
+ *  - 网络异常 / 超时 / 非 JSON 响应 → 返回 `{ success:false, message }`，绝不抛出；
+ *  - HTTP 401 → 清除 token 并跳转登录页，避免挂机 8h 后静默显示空列表；
+ *  - 始终返回可判空的 ApiResponse 结构，调用方无需改动原有分支逻辑。
+ *
+ * @param url 完整请求地址
+ * @param options fetch 配置
+ * @returns 解析后的 JSON；任何异常都归一为失败响应
+ */
+export async function safeFetch<T = any>(url: string, options?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ADMIN_REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+
+    // 401：token 失效（管理端 JWT 有效期 8h），清理并回到登录页
+    if (response.status === 401) {
+      setAdminToken(null);
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin/login')) {
+        window.location.href = '/admin/login';
+      }
+      return { success: false, message: '登录已过期，请重新登录' } as unknown as T;
+    }
+
+    // 非 JSON 响应（如 nginx 502 的 HTML 错误页）也要给出可读提示
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        success: false,
+        message: `服务暂时不可用（HTTP ${response.status}），请稍后重试`,
+      } as unknown as T;
+    }
+
+    return (await response.json()) as T;
+  } catch (err) {
+    const aborted = err instanceof Error && err.name === 'AbortError';
+    return {
+      success: false,
+      message: aborted ? '请求超时，请检查网络后重试' : '网络异常，请检查网络连接',
+    } as unknown as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 管理员登录（V2.0.0：全角色单阶段）
+ * 密码与 Turnstile 校验通过即签发 token。
+ * @param username 用户名
+ * @param password 密码
+ * @param turnstileToken Turnstile 人机验证令牌（action=admin_login）
+ * @returns 登录响应
+ */
