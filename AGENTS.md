@@ -22,7 +22,7 @@
 | `backend/src/routes/` | 全部 HTTP 路由（用户端 + 管理端） |
 | `backend/src/services/` | 业务服务（认证、图片、OSS、清理、验证等） |
 | `backend/docs/api.md` | **API 契约唯一事实来源**，改接口前必读、改后必须同步 |
-| `docs/rules/` | 规则原文（强制项目规范、版本管理规则、提交格式） |
+| `docs/rules/` | 规则原文（强制项目规范、**开发部署工作流**、版本管理规则、提交格式） |
 | `docs/specs/` | 需求规格（spec / plan / tasks / checklist） |
 | `docs/plans/` | 方案、PRD、运维与应急文档 |
 | `.ai/context.md` | 项目上下文与完整 Changelog（体积极大，只读顶部） |
@@ -124,11 +124,72 @@ git push origin main
 - 生产数据库位于 `backend/data/database.db`；每日 03:30 由 `tlrphotos-backup.timer` 自动备份。
 - 服务器 Node 运行时由 systemd 固定为 `fnm exec --using 24.22.1`，勿随意切换版本。
 
-## 9. 文档地图与阅读顺序
+## 9. 开发与部署工作流（每次改动都走这条链）
+
+**完整细则见 `docs/rules/开发部署工作流.md`**，此处只列主干：
+
+```
+本地写码 → 本地全量校验 → 本地构建 → 四处版本号 + Changelog
+→ 提交推送 → 服务器 git pull --ff-only → 服务器构建 → 重启后端
+→ 线上冒烟 → 反馈
+```
+
+### 9.1 生产服务器（已核实）
+
+```bash
+ssh -i C:/Users/Abel/.ssh/id_ed25519 ecs-user@47.242.194.32
+```
+
+- 仓库路径：`/opt/tlr-photos-ui/TLRphotos-UI`（**注意有一层嵌套**，不是 `/opt/tlr-photos-ui`）
+- `nginx` root 指向 `.../TLRphotos-UI/dist`；`/api/`、`/uploads/`、`/articles/` 反代到 `127.0.0.1:3001`
+- 后端服务 `tlrphotos-backend.service`（`User=ecs-user`，`WorkingDirectory=.../backend`）
+- 备份 `tlrphotos-backup.timer` 每日 03:30
+
+### 9.2 部署五步（服务器上执行）
+
+```bash
+cd /opt/tlr-photos-ui/TLRphotos-UI
+git status --short                    # 必须干净
+git pull --ff-only origin main        # 只允许快进，禁止 merge
+npm run build                         # 前端：产物直接生效，无需重启 nginx
+cd backend && npm run build && sudo systemctl restart tlrphotos-backend
+curl -s https://tlrphotos.com/api/health   # 期望 success:true
+```
+
+只改前端就不重启后端；只改后端就不重建前端。依赖有变动才 `npm ci`。
+
+### 9.3 环境变量生效规则（高频踩坑）
+
+| 文件 | 生效方式 |
+|---|---|
+| 根 `.env.local`（`VITE_*`） | **必须重新 `npm run build`**，改环境变量不生效 |
+| `backend/.env` | **必须重启 `tlrphotos-backend`** |
+
+前后端开关必须成对切换（人机验证等），否则出现「前端无挑战但后端强制校验」。
+
+### 9.4 服务器卫生红线（新增）
+
+1. **禁止在生产服务器跑 `npm test`** —— 会生成 `backend/data/test-*.db` 残留。当前已存在 22 个残留（约 79 MB），属待清理项。
+2. 禁止在服务器直接改代码；发现服务器有未提交改动，先查明来源。
+3. 服务器只允许：`git pull --ff-only`、`npm ci`、`npm run build`、`systemctl restart`、只读排查命令。
+4. 禁止 `git reset --hard` 后强推；回滚一律用 `git revert`。
+
+### 9.5 已知网络问题
+
+本机 DNS 存在抖动，`git push` 偶发 `Could not connect to github.com`（实测约 17% 失败率）。
+项目已配置重试别名，优先使用：
+
+```bash
+git push-retry origin main
+git fetch-retry origin
+```
+
+## 10. 文档地图与阅读顺序
 
 1. 本文件 `AGENTS.md`
 2. `backend/docs/api.md`（涉及接口时）
 3. `docs/rules/强制性项目规范.md`（首次接触项目）
-4. `docs/rules/版本管理规则.md`（发版时，读「当前版本」「版本更新流程」「版本历史记录」表头即可）
-5. `docs/handoff.md`（接手历史任务时）
-6. `docs/codex/README.md`（Codex 环境、MCP 替代能力、全局配置安装）
+4. `docs/rules/开发部署工作流.md`（**做任何改动、部署、上线前必读**）
+5. `docs/rules/版本管理规则.md`（发版时，读「当前版本」「版本更新流程」「版本历史记录」表头即可）
+6. `docs/handoff.md`（接手历史任务时）
+7. `docs/codex/README.md`（Codex 环境、MCP 替代能力、全局配置安装）

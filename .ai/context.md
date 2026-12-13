@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-13 17:58 | [release] 版本号升级至 V4.16.7-beta — 建立开发与部署工作流规范（纯文档） | 全项目 |
+| 2026-12-13 17:58 | [docs] 建立开发部署工作流规范 (V4.16.7-beta) — 新增 `docs/rules/开发部署工作流.md`（13 节）：三端拓扑与已核实的服务器布局（仓库 `/opt/tlr-photos-ui/TLRphotos-UI` 含一层嵌套、nginx root 指向 dist、`tlrphotos-backend.service` 以 `fnm exec --using 24.22.1` 运行 `dist/server.js`、备份定时器每日 03:30）、环境变量分工（根 `.env.local` 属前端构建期，改后必须重新 `npm run build`；`backend/.env` 属运行期，改后必须重启；前后端开关须成对切换）、本地开发与全量校验门槛（`lint`→`test`→`build` 顺序与判定标准，纯文档变更可跳过构建）、四处版本号同步与提交信息格式、提交前白名单自查、服务器 `git pull --ff-only`（禁止产生 merge 提交）、依赖变更才 `npm ci`、前端构建即发布无需重启 nginx、后端 `npm run build` 后 systemd 重启、涉及数据变更先 `VACUUM INTO` 备份、线上健康检查与按变更范围冒烟矩阵、浏览器实测要点、收尾反馈、回滚预案（一律 `git revert`，禁止 `reset --hard` 强推）、故障速查表、服务器卫生红线（禁止在生产跑 `npm test`，已核实存在 22 个 `test-*.db` 残留约 79 MB）、与既有规则优先级关系；`AGENTS.md` 非破坏性新增第 9 章「开发与部署工作流」（9.1 生产服务器拓扑与 SSH 命令 / 9.2 部署五步 / 9.3 环境变量生效规则 / 9.4 服务器卫生红线 / 9.5 已知网络问题与 `push-retry` 别名），原第 9 章文档地图顺延为第 10 章并扩至 7 项（工作流列为第 4 顺位），目录导览同步标注；核实本地与服务器 `HEAD` 同为 `f6b71f7`、tree hash 同为 `0a1cf40a`、414 个跟踪文件逐字节一致，线上 `/api/health` 返回 200 | docs/rules/开发部署工作流.md、AGENTS.md、docs/rules/版本管理规则.md、package.json、package-lock.json、.ai/context.md |
+
 | 2026-12-13 17:12 | [release] 版本号升级至 V4.16.6-beta — 补齐未上传的合法文件，仓库与线上内容完全一致 | 全项目 |
 | 2026-12-13 17:12 | [chore] 补齐未上传的合法文件 (V4.16.6-beta) — 上传 `articles/news/` 27 篇新闻正文（后台发布内容，共 120 KB）、`docs/rules/upload-rules-2026-12.pdf`（最新传图规则源文件，由 `docs/！.pdf` 归档更名）、`docs/specs/zone-gallery-permissions/checklist.md`、`docs/plans/v1.4-stats-and-like.md`；移除 `.gitignore` 中对后两者的显式忽略；密钥、数据库、构建产物、运行时上传与本地服务器配置仍保持排除；核对本地 `main` 与 `origin/main` 一致（`53f8afc`），无未推送提交 | articles/news/、docs/rules/upload-rules-2026-12.pdf、docs/specs/zone-gallery-permissions/checklist.md、docs/plans/v1.4-stats-and-like.md、.gitignore |
 | 2026-12-12 22:17 | [release] 版本号升级至 V4.16.5-beta — 修正 Codex 部署方式：Codex 运行在本地电脑，服务器不安装 | 全项目 |
