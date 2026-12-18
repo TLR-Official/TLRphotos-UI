@@ -9,7 +9,7 @@
  *              （POST /api/photos/:id/appeal、DELETE /api/my-appeals/:id 仅 pending 可撤）。
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUser } from '../../shared/UserContext';
 import { getMyPhotos } from '../../api/auth';
@@ -67,20 +67,27 @@ export function MyWorksPage() {
       .catch(() => {});
   };
 
+  // V4.17.15：请求序号守卫 —— 快速切换状态筛选时丢弃过期响应
+  const listSeqRef = useRef(0);
+
   useEffect(() => {
     if (!user?.id) return;
+    const seq = ++listSeqRef.current;
     setLoading(true);
     setPage(1);
     const statusParam = photoFilter === 'all' ? undefined : photoFilter;
     getMyPhotos(statusParam, 1, PAGE_SIZE)
       .then((res) => {
+        if (seq !== listSeqRef.current) return;
         if (res.success && res.data) {
           setMyPhotos(res.data.photos);
           setTotal(res.data.total ?? res.data.photos.length);
         }
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (seq === listSeqRef.current) setLoading(false);
+      });
   }, [user?.id, photoFilter]);
 
   /** 加载下一页作品（V4.17.11） */
@@ -89,8 +96,11 @@ export function MyWorksPage() {
     setLoadingMore(true);
     const statusParam = photoFilter === 'all' ? undefined : photoFilter;
     const nextPage = page + 1;
+    const seqAtStart = listSeqRef.current;
     try {
       const res = await getMyPhotos(statusParam, nextPage, PAGE_SIZE);
+      // 等待期间筛选条件已变化（列表已被重置）→ 丢弃本次「加载更多」结果
+      if (seqAtStart !== listSeqRef.current) return;
       if (res.success && res.data) {
         setMyPhotos((prev) => {
           const seen = new Set(prev.map((p) => p.id));

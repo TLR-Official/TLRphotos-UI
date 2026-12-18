@@ -1005,7 +1005,12 @@ router.put('/me', async (req, res) => {
  * 修改当前登录用户密码（V2.0.0：邮箱未确权账户拒绝）。
  * 需提供原密码与新密码，原密码校验通过后方可更新。
  */
-router.put('/me/password', async (req, res) => {
+// V4.17.15：改密接口补速率限制。此前持有有效 JWT 者可对原密码做无限次在线爆破
+// （原密码错误会走 bcrypt 比较并返回「原密码错误」，无任何节流）。
+router.put(
+  '/me/password',
+  createRateLimiter({ max: 5, windowMs: 15 * 60_000, message: '密码修改过于频繁，请稍后再试' }),
+  async (req, res) => {
   try {
     // 统一走 requireMeUser：含封禁/禁用判定
     const currentUser = await requireMeUser(req, res);

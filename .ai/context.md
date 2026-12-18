@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 19:45 | [release] 版本号升级至 V4.17.15-beta — 限流与前端竞态收尾（第十六批） | 全项目 |
+| 2026-12-18 19:45 | [fix] 改密限速与列表请求竞态守卫 (V4.17.15-beta) — (1) PUT /me/password 加 createRateLimiter(5 次/15 分钟)；(2) UsersPage fetchUsers 加 fetchSeqRef 序号守卫；(3) MyWorksPage 列表加载加 listSeqRef 守卫，loadMore 在筛选变化后丢弃旧结果。验证：后端 36 套件 574 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/auth.ts、src/admin/UsersPage.tsx、src/features/profile/MyWorksPage.tsx |
+
 | 2026-12-18 19:35 | [release] 版本号升级至 V4.17.14-beta — 输入校验 + 前端竞态（第十五批） | 全项目 |
 | 2026-12-18 19:35 | [fix] website 协议校验、Gallery 搜索竞态与快捷键 select 误触 (V4.17.14-beta) — (1) PUT /me 服务端校验 website 仅允许 http(s):// 且 ≤200 字符（原可存 javascript: 协议）；(2) GalleryPage 新增 fetchSeqRef 请求序号守卫，丢弃过期响应并只在最新请求时置 isLoading false；(3) useKeyboardShortcuts 排除 select 元素。新增 website 协议回归测试（旧代码 200→新代码 400）。验证：后端 36 套件 574 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/auth.ts、backend/tests/integration/auth.test.ts、src/features/gallery/GalleryPage.tsx、src/admin/audit-tools/hooks/useKeyboardShortcuts.ts |
 

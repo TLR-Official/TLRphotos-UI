@@ -8,7 +8,7 @@
  * 行操作改为「处罚管理」跳转；权限弹窗新增评论/论坛发帖/封禁管理三项；
  * 列表行展示归属省份（region）与限时封禁解禁时间（banned_until）。
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, User, ToggleLeft, ToggleRight, ChevronLeft, ChevronRight, Settings, X, Gavel, MapPin, PenLine } from 'lucide-react';
 import { getUsers, toggleUser, updateUserPermissions, submitAdminVerification, forceRenameUser } from './api';
@@ -75,10 +75,15 @@ export function UsersPage({ currentAdmin }: { currentAdmin?: CurrentAdmin | null
     fetchUsers();
   }, [page, debouncedKeyword]);
 
+  // V4.17.15：请求序号守卫 —— 快速翻页/输入时，先发出的慢响应可能后到并覆盖新结果
+  const fetchSeqRef = useRef(0);
+
   /** 按当前页码与关键字拉取用户列表 */
   const fetchUsers = async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     const result = await getUsers(page, pageSize, debouncedKeyword);
+    if (seq !== fetchSeqRef.current) return; // 过期响应丢弃
     if (result.success && result.data) {
       setUsers(result.data);
       setTotal(result.pagination?.total || 0);
