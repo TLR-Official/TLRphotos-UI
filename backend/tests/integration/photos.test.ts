@@ -864,3 +864,50 @@ describe('V4.10.0 公开详情不暴露经纬度', () => {
     expect(res.body.data).not.toHaveProperty('longitude');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.11 回归：同一用户并发点赞/取消点赞的幂等性与计数一致性
+// ═══════════════════════════════════════════════════════════════════════════
+describe('V4.17.11 点赞/取消点赞并发一致性', () => {
+  it('同一用户 20 个并发点赞：全部 200 且 likes 只 +1；并发取消后不出现负数', async () => {
+    // 先清理该用户对测试照片的点赞，恢复到未点赞状态并记录初始计数
+    await db.run('DELETE FROM photo_likes WHERE photo_id = ? AND user_id = ?', testPhotoId, TEST_USER_A);
+    const before = await db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', testPhotoId);
+    // 归位计数，使断言可量化
+    await db.run('UPDATE photos SET likes = ? WHERE id = ?', before.likes, testPhotoId);
+
+    const likeResponses = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        request(app).post(`/api/photos/${testPhotoId}/like`).set('Authorization', `Bearer ${tokenA}`)
+      )
+    );
+    // 关键断言 1：并发重复点赞不得有 500（旧实现会撞唯一约束返回 500）
+    likeResponses.forEach((r) => expect(r.status).toBe(200));
+
+    const afterLike = await db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', testPhotoId);
+    expect(afterLike.likes).toBe(before.likes + 1);
+
+    const rows = await db.get<{ c: number }>(
+      'SELECT COUNT(*) AS c FROM photo_likes WHERE photo_id = ? AND user_id = ?',
+      testPhotoId, TEST_USER_A
+    );
+    expect(rows.c).toBe(1);
+
+    // 并发取消 20 次：只允许扣减一次
+    const unlikeResponses = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        request(app).delete(`/api/photos/${testPhotoId}/like`).set('Authorization', `Bearer ${tokenA}`)
+      )
+    );
+    unlikeResponses.forEach((r) => expect(r.status).toBe(200));
+
+    const afterUnlike = await db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', testPhotoId);
+    expect(afterUnlike.likes).toBe(before.likes);
+
+    const rowsAfter = await db.get<{ c: number }>(
+      'SELECT COUNT(*) AS c FROM photo_likes WHERE photo_id = ? AND user_id = ?',
+      testPhotoId, TEST_USER_A
+    );
+    expect(rowsAfter.c).toBe(0);
+  });
+});

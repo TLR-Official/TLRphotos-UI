@@ -51,6 +51,27 @@ export function uploadPhotoViaPresigned(
   const controller = new AbortController();
   let putXhr: XMLHttpRequest | null = null;
   let aborted = false;
+  // V4.17.11：超时标记。此前 presign / complete 两个 fetch 均无超时，
+  // OSS PUT 也未设 xhr.timeout（ontimeout 永远不会触发）——
+  // 弱网或服务端挂起时上传会永久卡在进度遮罩，所有按钮 disabled 只能刷新页面。
+  let timedOut = false;
+
+  /** 为一个 fetch 阶段加超时（超时后中止 controller 并标记原因） */
+  const startTimeout = (ms: number): (() => void) => {
+    const timer = setTimeout(() => {
+      if (!aborted) timedOut = true;
+      controller.abort();
+    }, ms);
+    return () => clearTimeout(timer);
+  };
+
+  /** 统一的网络异常文案：区分「用户取消 / 超时 / 其他」 */
+  const netFail = (): ApiResponse<DirectUploadResponse> =>
+    aborted
+      ? { success: false, code: UPLOAD_ABORTED_CODE, message: '已取消上传' }
+      : timedOut
+        ? { success: false, code: NETWORK_ERROR_CODE, message: '请求超时，请检查网络连接' }
+        : { success: false, code: NETWORK_ERROR_CODE, message: '网络异常，请检查网络连接' };
 
   const promise = (async (): Promise<ApiResponse<DirectUploadResponse>> => {
     const authHeader: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
@@ -58,6 +79,7 @@ export function uploadPhotoViaPresigned(
     // 1) 申请预签名 URL（同时完成人机验证门校验）
     onProgress(2);
     let presignResponse: Response;
+    const clearPresignTimer = startTimeout(30_000);
     try {
       presignResponse = await fetch('/api/photos/upload/presigned', {
         method: 'POST',
@@ -66,9 +88,9 @@ export function uploadPhotoViaPresigned(
         signal: controller.signal,
       });
     } catch {
-      return aborted
-        ? { success: false, code: UPLOAD_ABORTED_CODE, message: '已取消上传' }
-        : { success: false, code: NETWORK_ERROR_CODE, message: '网络异常，请检查网络连接' };
+      return netFail();
+    } finally {
+      clearPresignTimer();
     }
 
     const presign = await parseResponse<{ uploadUrl: string; key: string }>(presignResponse);
@@ -88,6 +110,8 @@ export function uploadPhotoViaPresigned(
       const xhr = new XMLHttpRequest();
       putXhr = xhr;
       xhr.open('PUT', uploadUrl);
+      // V4.17.11：给 OSS 直传设置超时，避免弱网/挂起时永久卡在进度遮罩
+      xhr.timeout = 300_000;
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 
       xhr.upload.onprogress = (event) => {
@@ -118,6 +142,7 @@ export function uploadPhotoViaPresigned(
     // 3) 完成回调：服务端确认 OSS 对象、落库并登记异步处理任务后立即返回
     onProgress(92);
     let completeResponse: Response;
+    const clearCompleteTimer = startTimeout(60_000);
     try {
       completeResponse = await fetch('/api/photos/upload/complete', {
         method: 'POST',
@@ -126,9 +151,9 @@ export function uploadPhotoViaPresigned(
         signal: controller.signal,
       });
     } catch {
-      return aborted
-        ? { success: false, code: UPLOAD_ABORTED_CODE, message: '已取消上传' }
-        : { success: false, code: NETWORK_ERROR_CODE, message: '网络异常，请检查网络连接' };
+      return netFail();
+    } finally {
+      clearCompleteTimer();
     }
 
     const complete = await parseResponse<DirectUploadResponse>(completeResponse);

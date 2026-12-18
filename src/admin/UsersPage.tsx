@@ -58,8 +58,15 @@ export function UsersPage({ currentAdmin }: { currentAdmin?: CurrentAdmin | null
   const [renameLoading, setRenameLoading] = useState(false);
 
   // 关键词防抖 300ms：输入停止后才触发检索
+  // V4.17.11 修复：搜索条件变化时同时回到第 1 页。
+  // 原实现只更新 debouncedKeyword 而不重置 page —— 用户在第 3 页输入关键词时，
+  // 会请求 page=3 的筛选结果；命中数不足 60 条时表格空白、却显示「共 N 条」，
+  // 管理员误以为没有该用户。
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedKeyword(keyword.trim()), 300);
+    const timer = setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPage(1);
+    }, 300);
     return () => clearTimeout(timer);
   }, [keyword]);
 

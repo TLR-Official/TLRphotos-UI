@@ -35,6 +35,12 @@ export function MyWorksPage() {
   const [myPhotos, setMyPhotos] = useState<MyPhoto[]>([]);
   const [loading, setLoading] = useState(false);
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>('all');
+  // V4.17.11：分页状态。此前固定只取 page=1/pageSize=50，第 51 张起永远看不到，
+  // 而顶部文案仍写「共 N 张…全部照片」，与实际不符。
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const PAGE_SIZE = 50;
 
   // V4.0.0 申诉状态：photoId → 最新申诉记录映射（仅含被驳回照片相关）
   const [appealMap, setAppealMap] = useState<Record<string, MyAppeal>>({});
@@ -64,16 +70,39 @@ export function MyWorksPage() {
   useEffect(() => {
     if (!user?.id) return;
     setLoading(true);
+    setPage(1);
     const statusParam = photoFilter === 'all' ? undefined : photoFilter;
-    getMyPhotos(statusParam, 1, 50)
+    getMyPhotos(statusParam, 1, PAGE_SIZE)
       .then((res) => {
         if (res.success && res.data) {
           setMyPhotos(res.data.photos);
+          setTotal(res.data.total ?? res.data.photos.length);
         }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [user?.id, photoFilter]);
+
+  /** 加载下一页作品（V4.17.11） */
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    const statusParam = photoFilter === 'all' ? undefined : photoFilter;
+    const nextPage = page + 1;
+    try {
+      const res = await getMyPhotos(statusParam, nextPage, PAGE_SIZE);
+      if (res.success && res.data) {
+        setMyPhotos((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...res.data!.photos.filter((p) => !seen.has(p.id))];
+        });
+        setPage(nextPage);
+        if (typeof res.data.total === 'number') setTotal(res.data.total);
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   // 登录后拉取一次申诉列表（未通过卡片展示申诉状态）
   useEffect(() => {
@@ -148,7 +177,7 @@ export function MyWorksPage() {
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-800">我的作品</h1>
           <p className="text-sm text-gray-500 mt-1">
-            共 {myPhotos.length} 张，包含已通过、待审核与未通过的全部照片
+            共 {total || myPhotos.length} 张，包含已通过、待审核与未通过的全部照片
           </p>
         </div>
 
@@ -386,6 +415,19 @@ export function MyWorksPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* V4.17.11：加载更多（仅在还有未加载的作品时显示） */}
+        {!loading && myPhotos.length > 0 && myPhotos.length < total && (
+          <div className="text-center mt-6">
+            <button
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="px-5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-sm hover:bg-blue-100 disabled:opacity-60"
+            >
+              {loadingMore ? '加载中…' : `加载更多（已显示 ${myPhotos.length} / ${total}）`}
+            </button>
           </div>
         )}
 

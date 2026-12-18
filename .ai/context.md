@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 19:00 | [release] 版本号升级至 V4.17.11-beta — 并发一致性 + 前端体验（第十二批） | 全项目 |
+| 2026-12-18 19:00 | [fix] 点赞并发幂等与事务、用户搜索页码、我的作品分页、上传超时与取消 (V4.17.11-beta) — (1) photos 点赞/取消改为 withTransaction + INSERT OR IGNORE/DELETE 的 changes 判据（并发重复点赞原会 500、并发取消会误扣计数），通知仅在真正新增点赞时发；新增并发回归测试（旧代码 500）；(2) 管理端 UsersPage 关键词防抖时 setPage(1)；(3) MyWorksPage 新增 total/page/loadingMore 与「加载更多」按钮，修正顶部「共 N 张」文案；(4) presignedUpload 增加 30s/60s fetch 超时与 300s xhr.timeout + 统一 netFail 文案，桌面 UploadPage 新增上传中「取消上传」按钮（中止并静默回填步骤）。验证：后端 36 套件 569 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/photos.ts、backend/tests/integration/photos.test.ts、src/admin/UsersPage.tsx、src/features/profile/MyWorksPage.tsx、src/features/upload/presignedUpload.ts、src/features/upload/UploadPage.tsx |
+
 | 2026-12-18 18:50 | [release] 版本号升级至 V4.17.10-beta — 数据一致性 + 信息泄露 + 可用性加固（第十一批） | 全项目 |
 | 2026-12-18 18:50 | [fix] 论坛级联删除顺序、用户列表字段白名单与 JSON body 限额 (V4.17.10-beta) — (1) deleteThreadCascade 原先删 comments 后才按子查询删 comment_heat（子查询恒空→热度永不删除），且漏删 comment_archives 索引行；改为 withTransaction 内先删热度/点赞再删评论/归档索引，OSS 删除移到提交后；(2) GET /api/admin/users/list 的 SELECT * FROM users 会返回 password_hash 等敏感列，改显式列白名单，toggle 路由同步收敛；(3) 全局 express.json/urlencoded 限额 50mb → 1mb（base64 上传链路早已废弃，全站走 OSS 预签名直传），/api/admin/news 单独 5mb。新增 forum-cascade.test.ts 与 users/list 白名单测试（均确认旧代码下失败）。验证：后端 36 套件 568 用例全绿，tsc 0 error | backend/src/routes/forum.ts、backend/src/routes/admin.ts、backend/src/server.ts、backend/tests/integration/{forum-cascade,admin}.test.ts |
 

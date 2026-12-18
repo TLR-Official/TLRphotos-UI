@@ -8,7 +8,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { useUser } from '../../shared/UserContext';
-import { uploadPhotoViaPresigned } from './presignedUpload';
+import { uploadPhotoViaPresigned, UPLOAD_ABORTED_CODE } from './presignedUpload';
 import { useHumanVerification } from '../../shared/useHumanVerification';
 import { computeBandPreviewLayout } from '../../shared/watermarkBand';
 import { AircraftInfoCard } from '../../shared/AircraftInfoCard';
@@ -104,6 +104,8 @@ export function UploadPage() {
   // 原图原始尺寸，用于还原后端预览图坐标（底部信息条比例换算的基准）
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const previewImgRef = useRef<HTMLImageElement>(null);
+  // V4.17.11：当前上传句柄（供「取消上传」中止在途请求）
+  const uploadHandleRef = useRef<{ abort: () => void } | null>(null);
 
   // 组件卸载或 preview 变更时释放上一个 ObjectURL，避免内存泄漏
   useEffect(() => {
@@ -425,11 +427,24 @@ export function UploadPage() {
       }
 
       // V4.13.0：OSS 预签名直传原图，服务端登记异步水印/压缩任务后立即返回
-      const result = await verificationGuard('photo_upload', () =>
-        uploadPhotoViaPresigned(file, uploadMeta, token || undefined, (percent) => setProgress(percent)).promise,
+      // V4.17.11：保留上传句柄，供「取消上传」按钮中止在途请求
+      const uploadHandle = uploadPhotoViaPresigned(file, uploadMeta, token || undefined, (percent) =>
+        setProgress(percent),
       );
+      uploadHandleRef.current = uploadHandle;
+      let result;
+      try {
+        result = await verificationGuard('photo_upload', () => uploadHandle.promise);
+      } finally {
+        uploadHandleRef.current = null;
+      }
 
       if (!result.success || !result.data) {
+        // 用户主动取消：静默回到填写步骤（保留已填信息），不当作错误提示
+        if ((result as { code?: string }).code === UPLOAD_ABORTED_CODE) {
+          setStep('fill');
+          return;
+        }
         setError(result.message || '上传失败');
         setStep('fill');
         return;
@@ -443,6 +458,15 @@ export function UploadPage() {
       setError(err instanceof Error ? err.message : '上传失败');
       setStep('fill');
     }
+  };
+
+  /** 取消上传（V4.17.11）：中止在途请求并回到填写步骤（保留已填信息） */
+  const handleCancelUpload = () => {
+    uploadHandleRef.current?.abort();
+    uploadHandleRef.current = null;
+    setProgress(0);
+    setUploadMsg('');
+    setStep('fill');
   };
 
   if (!isAuthenticated) {
@@ -973,13 +997,23 @@ export function UploadPage() {
               </div>
 
               <div className="flex justify-between pt-2">
-                <button
-                  onClick={handleReSelect}
-                  disabled={step === 'uploading'}
-                  className="px-6 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors disabled:opacity-50"
-                >
-                  重新选择
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleReSelect}
+                    disabled={step === 'uploading'}
+                    className="px-6 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors disabled:opacity-50"
+                  >
+                    重新选择
+                  </button>
+                  {step === 'uploading' && (
+                    <button
+                      onClick={handleCancelUpload}
+                      className="px-6 py-2 bg-red-50 text-red-600 border border-red-200 rounded-lg hover:bg-red-100 transition-colors"
+                    >
+                      取消上传
+                    </button>
+                  )}
+                </div>
                 <button
                   onClick={handleSubmit}
                   disabled={!canSubmit || step === 'uploading'}

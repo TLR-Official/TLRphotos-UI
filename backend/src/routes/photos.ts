@@ -809,28 +809,35 @@ router.post('/:id/like', requireVerifiedEmail, async (req, res) => {
     }
     const currentUserId = authUser.id;
 
-    // 已点赞：幂等返回当前点赞数 + is_liked=true
-    const existingLike = await db.get('SELECT 1 FROM photo_likes WHERE photo_id = ? AND user_id = ?', id, currentUserId);
-    if (existingLike) {
-      const currentPhoto = await db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', id);
-      return res.json({
-        success: true,
-        data: { likes: currentPhoto?.likes || 0, is_liked: true },
-      });
-    }
-
-    // 未点赞：写入点赞记录并累加照片 likes 字段
-    // 注：sqlite3 单连接默认串行化执行，INSERT + UPDATE 之间不会被其他请求插入
-    await db.run('INSERT INTO photo_likes (photo_id, user_id) VALUES (?, ?)', id, currentUserId);
-    await db.run('UPDATE photos SET likes = likes + 1 WHERE id = ?', id);
-    const updatedPhoto = await db.get<{ likes: number; user_id: string | null; title: string }>(
-      'SELECT likes, user_id, title FROM photos WHERE id = ?',
-      id
-    );
+    // V4.17.11 修复：幂等点赞改为「INSERT OR IGNORE + 以 changes 决定计数」并包进事务。
+    //
+    // 历史实现是「先 SELECT 是否已点赞 → 未点赞则 INSERT → UPDATE likes+1」：
+    // 并发重复点赞时多个请求同时通过 SELECT 检查，随后全部执行 INSERT，
+    // 除第一个外其余全部撞上 (photo_id,user_id) 唯一约束 → 500「点赞失败」；
+    // 且 INSERT 与 UPDATE 之间若出错会出现「明细已写但计数未加」的不一致。
+    // 现以 INSERT OR IGNORE 的 changes 作为唯一判据（原子、幂等），
+    // 并让计数更新与明细写入处于同一事务。
+    const { updatedPhoto, likedNow } = await withTransaction(async () => {
+      const inserted = await db.run(
+        'INSERT OR IGNORE INTO photo_likes (photo_id, user_id) VALUES (?, ?)',
+        id,
+        currentUserId
+      );
+      const insertedNow = (inserted.changes ?? 0) > 0;
+      if (insertedNow) {
+        await db.run('UPDATE photos SET likes = likes + 1 WHERE id = ?', id);
+      }
+      const photoRow = await db.get<{ likes: number; user_id: string | null; title: string }>(
+        'SELECT likes, user_id, title FROM photos WHERE id = ?',
+        id
+      );
+      return { updatedPhoto: photoRow ?? null, likedNow: insertedNow };
+    });
 
     // V4.0.0：点赞通知——仅"新增点赞"（is_liked false→true）时通知所有者，
-    // 取消点赞不产生通知；自赞（owner === 点赞人）不产生通知
-    if (updatedPhoto?.user_id && updatedPhoto.user_id !== currentUserId) {
+    // 取消点赞不产生通知；自赞（owner === 点赞人）不产生通知。
+    // V4.17.11：以 likedNow（明细是否真正新增）为准，重复点赞不再重复发通知。
+    if (likedNow && updatedPhoto?.user_id && updatedPhoto.user_id !== currentUserId) {
       await createNotification({
         user_id: updatedPhoto.user_id,
         type: 'photo_liked',
@@ -873,19 +880,21 @@ router.delete('/:id/like', requireVerifiedEmail, async (req, res) => {
     }
     const currentUserId = authUser.id;
 
-    const existingLike = await db.get('SELECT 1 FROM photo_likes WHERE photo_id = ? AND user_id = ?', id, currentUserId);
-    if (!existingLike) {
-      const currentPhoto = await db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', id);
-      return res.json({
-        success: true,
-        data: { likes: currentPhoto?.likes || 0, is_liked: false },
-      });
-    }
-
-    await db.run('DELETE FROM photo_likes WHERE photo_id = ? AND user_id = ?', id, currentUserId);
-    // MAX(0, likes - 1) 防止并发或异常情况下计数变为负数
-    await db.run('UPDATE photos SET likes = MAX(0, likes - 1) WHERE id = ?', id);
-    const updatedPhoto = await db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', id);
+    // V4.17.11 修复：与点赞对称 —— 以 DELETE 的 changes 决定是否递减计数，
+    // 并包进事务。原实现先 SELECT 再 DELETE + 无条件 -1，并发重复取消时
+    // 第二个请求的 DELETE 命中 0 行却仍执行 likes-1，把别人的点赞数扣掉。
+    const updatedPhoto = await withTransaction(async () => {
+      const removed = await db.run(
+        'DELETE FROM photo_likes WHERE photo_id = ? AND user_id = ?',
+        id,
+        currentUserId
+      );
+      if ((removed.changes ?? 0) > 0) {
+        // MAX(0, likes - 1) 防止并发或异常情况下计数变为负数
+        await db.run('UPDATE photos SET likes = MAX(0, likes - 1) WHERE id = ?', id);
+      }
+      return db.get<{ likes: number }>('SELECT likes FROM photos WHERE id = ?', id);
+    });
 
     res.json({
       success: true,
