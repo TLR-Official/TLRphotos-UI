@@ -540,3 +540,31 @@ describe('V4.17.13 /refresh 安全检查', () => {
     expect(me.status).toBe(200);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.14 安全回归：website 只允许 http(s) 协议（防 javascript: 存储型 XSS）
+// ═══════════════════════════════════════════════════════════════════════════
+describe('V4.17.14 PUT /me website 协议校验', () => {
+  it('javascript: 协议的 website 应 400 INVALID_WEBSITE，https 正常', async () => {
+    const email = `site-url-${Date.now()}@example.com`;
+    const code = await requestRegisterCode(email);
+    const registered = await request(app)
+      .post('/api/auth/register')
+      .send({ email, password: 'Test123456', username: 'site-url-user', code });
+    expect(registered.status).toBe(201);
+    const token = registered.body.data.token as string;
+
+    const bad = await request(app)
+      .put('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ website: 'javascript:alert(1)' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('INVALID_WEBSITE');
+
+    const ok = await request(app)
+      .put('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ website: 'https://example.com/profile' });
+    expect(ok.status).toBe(200);
+  });
+});

@@ -214,11 +214,19 @@ export function GalleryPage() {
   }, [showTagSheet]);
 
   /**
+   * V4.17.14：请求序号守卫。
+   * 快速切换筛选/排序时，先发出的慢响应可能后到，把新条件的列表覆盖成旧结果，
+   * 并提前把 isLoading 置 false（出现空态闪现）。仅接受最新一次请求的响应。
+   */
+  const fetchSeqRef = useRef(0);
+
+  /**
    * 拉取照片列表
    * 统一走搜索接口：分区 / 第二层标签 / 第三层属性 / 关键词 / 排序条件均作为查询参数，
    * 未选择任何下钻层级时即为分区全量浏览。
    */
   const fetchPhotos = async () => {
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     try {
       // 第二层标签对象名与热门标签 chip 合并（去重）后逗号拼接，后端按 AND 匹配
@@ -232,16 +240,19 @@ export function GalleryPage() {
         sortBy,
         sortOrder,
       });
+      // 过期响应（已被更新的请求取代）直接丢弃
+      if (seq !== fetchSeqRef.current) return;
       if (response.success && response.data) {
         setPhotos(response.data);
       } else {
         setPhotos([]);
       }
     } catch (error) {
+      if (seq !== fetchSeqRef.current) return;
       console.error('Failed to fetch photos:', error);
       setPhotos([]);
     }
-    setIsLoading(false);
+    if (seq === fetchSeqRef.current) setIsLoading(false);
   };
 
   // 分区/筛选/排序条件变化时，延迟 300ms 再请求，避免频繁触发

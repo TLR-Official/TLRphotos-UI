@@ -22,11 +22,13 @@ export function useKeyboardShortcuts(config: KeyboardShortcutConfig, enabled: bo
     if (!enabled) return;
 
     const handler = (e: KeyboardEvent) => {
-      // 输入框/文本域聚焦时跳过，避免与用户输入冲突
+      // 输入框/文本域/下拉选择框聚焦时跳过，避免与用户输入冲突
+      // V4.17.14：补 select —— 审核页焦点在「热门时长」下拉时按 s 会误触饱和度工具，
+      // 且 preventDefault 会拦掉下拉的原生键盘选择。
       const target = e.target as HTMLElement;
       if (target) {
         const tag = target.tagName.toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || target.isContentEditable) {
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable) {
           return;
         }
       }

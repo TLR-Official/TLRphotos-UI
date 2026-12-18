@@ -927,6 +927,16 @@ router.put('/me', async (req, res) => {
 
     const { username, bio, website, location, custom_fields } = req.body;
 
+    // V4.17.14 安全加固：服务端校验 website 只允许 http(s) 协议。
+    // 前端虽有正则校验，但 API 可被直接调用；若允许 javascript: / data: 等协议，
+    // 任何把 website 渲染为 <a href> 的页面都会变成存储型 XSS。
+    if (typeof website === 'string' && website.trim() !== '') {
+      const trimmedWebsite = website.trim();
+      if (trimmedWebsite.length > 200 || !/^https?:\/\//i.test(trimmedWebsite)) {
+        return sendError(res, 400, 'INVALID_WEBSITE', '网址必须以 http:// 或 https:// 开头，且不超过 200 字符');
+      }
+    }
+
     // V4.12.0（PRD 4.4）：昵称（username）每个自然年最多修改 3 次，防止频繁改名规避追责
     const nextUsername = typeof username === 'string' ? username.trim() : '';
     const usernameChanged = nextUsername !== '' && nextUsername !== currentUser.username;

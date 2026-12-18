@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 19:35 | [release] 版本号升级至 V4.17.14-beta — 输入校验 + 前端竞态（第十五批） | 全项目 |
+| 2026-12-18 19:35 | [fix] website 协议校验、Gallery 搜索竞态与快捷键 select 误触 (V4.17.14-beta) — (1) PUT /me 服务端校验 website 仅允许 http(s):// 且 ≤200 字符（原可存 javascript: 协议）；(2) GalleryPage 新增 fetchSeqRef 请求序号守卫，丢弃过期响应并只在最新请求时置 isLoading false；(3) useKeyboardShortcuts 排除 select 元素。新增 website 协议回归测试（旧代码 200→新代码 400）。验证：后端 36 套件 574 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/auth.ts、backend/tests/integration/auth.test.ts、src/features/gallery/GalleryPage.tsx、src/admin/audit-tools/hooks/useKeyboardShortcuts.ts |
+
 | 2026-12-18 19:25 | [release] 版本号升级至 V4.17.13-beta — 认证安全与移动端体验（第十四批） | 全项目 |
 | 2026-12-18 19:25 | [fix] /refresh 封禁检查与 tv、登录时序、错误脱敏、移动端描述可选 (V4.17.13-beta) — (1) /refresh 补封禁/禁用检查（401 USER_BANNED / USER_DISABLED，L3 限时封禁到期自愈）与 tv 载荷（原缺 tv，改密后 refresh 换的 token 会立刻被判撤销）；(2) verifyPasswordOnly 补 dummy bcrypt compare，消除「邮箱不存在立即返回 vs 密码错误要等 bcrypt」的时序枚举；(3) 注册与 PUT /me 的 catch 不再回显原始 error.message（避免 SQLite 约束等内部信息泄露）；(4) 移动端上传描述改为可选，与桌面端/后端一致。新增 3 例 /refresh 回归测试（旧代码 2 例失败）。验证：后端 36 套件 573 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/auth.ts、backend/src/services/authService.ts、backend/tests/integration/auth.test.ts、src/features/upload/mobile/MobileUploadPage.tsx |
 
