@@ -395,7 +395,14 @@ router.get('/users/list', adminAuthMiddleware, requireRole(['super']), async (re
   const offset = (page - 1) * pageSize;
   const keyword = req.query.keyword as string || '';
 
-  let query = 'SELECT * FROM users';
+  // V4.17.10 安全修复：列表改为显式列白名单，禁止 SELECT *。
+  // 历史实现 `SELECT * FROM users` 后直接 res.json({ data: users })，
+  // 会把 password_hash（bcrypt 哈希）、wechat_openid、qq_openid、custom_fields
+  // 等敏感字段原样返回给浏览器 —— 虽仅 super 可见，仍属凭据材料外泄。
+  let query = `SELECT id, email, email_verified, username, avatar_url, is_active, created_at,
+      updated_at, banned_at, banned_until, region, can_upload, can_view, can_download,
+      can_like, can_comment, can_forum_post, can_ban_manage, user_title
+    FROM users`;
   const params: (string | number)[] = [];
 
   // 关键词搜索：同时匹配用户名与邮箱
@@ -1453,7 +1460,7 @@ router.put('/users/:id/toggle', adminAuthMiddleware, requireRole(['super']), asy
     return res.status(401).json({ success: false, message: '未授权' });
   }
 
-  const user = await db.get('SELECT * FROM users WHERE id = ?', [req.params.id]);
+  const user = await db.get('SELECT id, is_active, username FROM users WHERE id = ?', [req.params.id]);
   
   if (!user) {
     return res.status(404).json({ success: false, message: '用户不存在' });

@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 18:50 | [release] 版本号升级至 V4.17.10-beta — 数据一致性 + 信息泄露 + 可用性加固（第十一批） | 全项目 |
+| 2026-12-18 18:50 | [fix] 论坛级联删除顺序、用户列表字段白名单与 JSON body 限额 (V4.17.10-beta) — (1) deleteThreadCascade 原先删 comments 后才按子查询删 comment_heat（子查询恒空→热度永不删除），且漏删 comment_archives 索引行；改为 withTransaction 内先删热度/点赞再删评论/归档索引，OSS 删除移到提交后；(2) GET /api/admin/users/list 的 SELECT * FROM users 会返回 password_hash 等敏感列，改显式列白名单，toggle 路由同步收敛；(3) 全局 express.json/urlencoded 限额 50mb → 1mb（base64 上传链路早已废弃，全站走 OSS 预签名直传），/api/admin/news 单独 5mb。新增 forum-cascade.test.ts 与 users/list 白名单测试（均确认旧代码下失败）。验证：后端 36 套件 568 用例全绿，tsc 0 error | backend/src/routes/forum.ts、backend/src/routes/admin.ts、backend/src/server.ts、backend/tests/integration/{forum-cascade,admin}.test.ts |
+
 | 2026-12-18 18:30 | [release] 版本号升级至 V4.17.9-beta — 邮箱枚举防护（第十批） | 全项目 |
 | 2026-12-18 18:30 | [fix] 邮箱枚举防护：Turnstile 前置于存在性判断 (V4.17.9-beta) — `POST /api/auth/email/code/send` 原先判断邮箱是否存在（login 404 EMAIL_NOT_REGISTERED / register 409 ALREADY_REGISTERED）再做 Turnstile 校验，匿名请求不带 turnstile_token 即可批量探测某邮箱是否注册；改为「格式校验 → Turnstile → 存在性判断 → 发码」，未过人机验证时两种邮箱返回相同的 HUMAN_VERIFICATION_REQUIRED。新增 3 个回归测试（2 例在旧代码下失败、新代码下通过）。验证：后端 35 套件 566 用例全绿 | backend/src/routes/auth.ts、backend/tests/integration/verification.test.ts |
 

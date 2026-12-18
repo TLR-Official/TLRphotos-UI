@@ -938,3 +938,37 @@ describe('照片审核端点角色校验（V4.17.3）', () => {
     expect(res.status).not.toBe(403);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.10 安全修复：用户列表禁止返回 password_hash 等敏感字段
+// ═══════════════════════════════════════════════════════════════════════════
+describe('用户列表字段白名单（V4.17.10）', () => {
+  it('GET /api/admin/users/list 不得把 password_hash 等敏感列返回浏览器', async () => {
+    const dbModule = await import('../../src/db');
+    await dbModule.db.run(
+      `INSERT OR REPLACE INTO users (id, email, password_hash, username, is_active, created_at, updated_at)
+       VALUES (?,?,?,?,1, datetime('now'), datetime('now'))`,
+      'list-test-user', 'list-test@example.com', '$2b$10$abcdefghijklmnopqrstuv', '列表测试用户'
+    );
+
+    const res = await request(app)
+      .get('/api/admin/users/list')
+      .set('Authorization', `Bearer ${superAdminToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(Array.isArray(res.body.data)).toBe(true);
+
+    const row = res.body.data.find((u: any) => u.id === 'list-test-user');
+    expect(row).toBeTruthy();
+    expect(row.username).toBe('列表测试用户');
+
+    // 关键断言：敏感字段不得出现在任何一行响应中
+    for (const u of res.body.data) {
+      expect(u.password_hash).toBeUndefined();
+      expect(u.wechat_openid).toBeUndefined();
+      expect(u.qq_openid).toBeUndefined();
+      expect(u.custom_fields).toBeUndefined();
+    }
+  });
+});

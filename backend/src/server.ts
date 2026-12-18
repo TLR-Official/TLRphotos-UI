@@ -69,10 +69,19 @@ app.disable('x-powered-by');
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 // 全局中间件：跨域白名单（V1.10.1：由 * 收紧为本站域名白名单）、
-// JSON 解析（50MB 上限兼容大图 Base64 上传）、URL 编码解析
+// JSON 解析、URL 编码解析
+//
+// V4.17.10 安全加固：全局 JSON 限额由 50mb 收紧到 1mb。
+// 历史上 50mb 是为了「兼容大图 Base64 上传」，但该链路早已改为
+// OSS 预签名直传（浏览器 XHR PUT 原图，不经过 Node 的 JSON 解析），
+// 全项目已无任何 base64 图片上传入口。50mb 的全局解析上限意味着
+// 任意匿名 POST 一个 50MB JSON 就会在进入路由与限流之前被完整解析进内存，
+// 几十个并发即可让 2C/3.5G 的机器 OOM，属未授权的可用性攻击面。
+// 新闻正文（Markdown）等确有较大文本的接口单独放宽到 5mb。
 app.use(corsWhitelist);
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use('/api/admin/news', express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // 请求超时中间件：120 秒后强制返回 504，避免长耗时请求占用连接
 app.use((req, res, next) => {

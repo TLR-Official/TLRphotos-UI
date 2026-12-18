@@ -5,7 +5,7 @@
  */
 import express from 'express';
 import { randomUUID } from 'crypto';
-import { db } from '../db';
+import { db, withTransaction } from '../db';
 import { requireVerifiedEmail } from '../middleware/requireVerifiedEmail';
 import { loadAuthUser } from '../services/authService';
 import { ensureHumanVerified } from '../services/verificationService';
@@ -240,27 +240,54 @@ router.delete('/threads/:id', requireVerifiedEmail, async (req, res) => {
 
 /** 级联删除帖子：评论行、热度、归档索引+OSS、板块计数 */
 export async function deleteThreadCascade(threadId: string, boardId: string): Promise<void> {
-  await db.exec('BEGIN');
-  try {
-    // 评论点赞
-    await db.run('DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE subject_type = ? AND subject_id = ?)', ['thread', threadId]);
-    // 归档索引 + OSS
-    const archives = await db.all('SELECT root_id, oss_key FROM comment_archives WHERE subject_type = ? AND subject_id = ?', ['thread', threadId]);
-    for (const a of archives) {
-      try { await deleteFromOSS(a.oss_key); } catch (e) { console.warn('[Forum] archive oss delete warn:', e); }
-    }
-    // 评论行、热度、浏览、点赞
+  // V4.17.10 修复：级联删除顺序错误 + 漏删归档索引 + 手写事务未串行化。
+  //
+  // 历史实现先 `DELETE FROM comments ...`，随后用
+  // `DELETE FROM comment_heat WHERE root_id IN (SELECT id FROM comments ...)`
+  // 删热度 —— 此时子查询恒为空，comment_heat 永远删不掉；
+  // 且只删了归档的 OSS 对象，没删 comment_archives 索引行。
+  // 结果是每删一个帖子残留 N 条 comment_heat + M 条指向已删对象的归档索引，
+  // 而 rehydrateThread 以「heat 行存在」判断线程是否已在本地，残留会误判并阻断回迁。
+  //
+  // 现改为：在同一 withTransaction 内，先删热度与点赞（子查询此时仍能命中评论），
+  // 再删评论与归档索引；OSS 对象删除放到事务提交之后（避免回滚后对象已丢）。
+  const archives = (await db.all(
+    'SELECT root_id, oss_key FROM comment_archives WHERE subject_type = ? AND subject_id = ?',
+    ['thread', threadId]
+  )) as Array<{ root_id: string; oss_key: string }>;
+
+  await withTransaction(async () => {
+    // 评论点赞（子查询依赖 comments 仍存在 → 必须在删评论之前）
+    await db.run(
+      'DELETE FROM comment_likes WHERE comment_id IN (SELECT id FROM comments WHERE subject_type = ? AND subject_id = ?)',
+      ['thread', threadId]
+    );
+    // 评论热度（同上，必须在 comments 被删之前执行）
+    await db.run(
+      'DELETE FROM comment_heat WHERE root_id IN (SELECT id FROM comments WHERE subject_type = ? AND subject_id = ?)',
+      ['thread', threadId]
+    );
+    // 归档索引行（历史遗漏：只删了 OSS 对象，索引行永久残留）
+    await db.run(
+      'DELETE FROM comment_archives WHERE subject_type = ? AND subject_id = ?',
+      ['thread', threadId]
+    );
+    // 评论行、浏览、点赞
     await db.run('DELETE FROM comments WHERE subject_type = ? AND subject_id = ?', ['thread', threadId]);
-    await db.run('DELETE FROM comment_heat WHERE root_id IN (SELECT id FROM comments WHERE subject_type = ? AND subject_id = ?)', ['thread', threadId]);
     await db.run('DELETE FROM thread_views WHERE thread_id = ?', [threadId]);
     await db.run('DELETE FROM thread_likes WHERE thread_id = ?', [threadId]);
     // 帖子本身 + 板块计数
     await db.run('DELETE FROM forum_threads WHERE id = ?', [threadId]);
     await db.run('UPDATE forum_boards SET thread_count = MAX(0, thread_count - 1) WHERE id = ?', [boardId]);
-    await db.exec('COMMIT');
-  } catch (e) {
-    await db.exec('ROLLBACK');
-    throw e;
+  });
+
+  // 事务提交后再删 OSS 归档对象（失败仅告警，不阻断）
+  for (const a of archives) {
+    try {
+      await deleteFromOSS(a.oss_key);
+    } catch (e) {
+      console.warn('[Forum] archive oss delete warn:', e);
+    }
   }
 }
 
