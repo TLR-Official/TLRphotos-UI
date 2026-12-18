@@ -1932,7 +1932,18 @@ router.delete('/:id', requireVerifiedEmail, async (req, res) => {
       extractKey(photo.detail_key),
     ].filter(Boolean);
 
-    // 逐个删除 OSS 对象，单文件失败不影响整体流程
+    // V4.17.12：改为单事务删除 + 事务提交后再删 OSS 对象。
+    // 原实现三个 DELETE 无事务（中途失败会留下孤儿数据），且先删 OSS 后删库 ——
+    // 库操作失败时照片还在但图片已丢，页面直接破图。
+    // 先删点赞记录再删照片，避免外键级联问题（虽已配置 ON DELETE CASCADE，显式删除更安全）
+    await withTransaction(async () => {
+      await db.run('DELETE FROM photo_likes WHERE photo_id = ?', id);
+      // V4.13.0：清理异步处理任务，避免 Worker 继续处理已删除照片
+      await db.run('DELETE FROM photo_tasks WHERE photo_id = ?', id);
+      await db.run('DELETE FROM photos WHERE id = ?', id);
+    });
+
+    // 事务提交后逐个删除 OSS 对象，单文件失败不影响整体流程
     for (const key of new Set(keysToDelete)) {
       try {
         await deleteFromOSS(key!);
@@ -1940,12 +1951,6 @@ router.delete('/:id', requireVerifiedEmail, async (req, res) => {
         console.error('Error deleting from OSS:', key, error);
       }
     }
-
-    // 先删点赞记录再删照片，避免外键级联问题（虽已配置 ON DELETE CASCADE，显式删除更安全）
-    await db.run('DELETE FROM photo_likes WHERE photo_id = ?', id);
-    // V4.13.0：清理异步处理任务，避免 Worker 继续处理已删除照片
-    await db.run('DELETE FROM photo_tasks WHERE photo_id = ?', id);
-    await db.run('DELETE FROM photos WHERE id = ?', id);
 
     // 标签集合可能因此变化，失效缓存避免统计滞后
     invalidateTagsCache();

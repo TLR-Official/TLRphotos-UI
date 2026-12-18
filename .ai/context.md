@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 19:15 | [release] 版本号升级至 V4.17.12-beta — 数据一致性（第十三批） | 全项目 |
+| 2026-12-18 19:15 | [fix] 删除/申诉/发帖事务化与 custom_fields 保留 (V4.17.12-beta) — (1) 用户端与管理端删照片改为 withTransaction，OSS 删除移到提交后（原先先删 OSS 再删库，库失败会破图）；(2) 申诉裁决：照片状态/申诉状态/通知/处分/admin_warnings 入同一事务，并把「关联照片不存在」400 分支移出回调；(3) 论坛发帖 INSERT + thread_count+1 入事务；(4) PUT /me 仅在显式携带 custom_fields 时更新（原会把未传写成 null，清空用户自定义资料）。新增 custom_fields 保留回归测试（旧代码下返回 null）。验证：后端 36 套件 570 用例全绿，tsc 0 error | backend/src/routes/admin.ts、backend/src/routes/photos.ts、backend/src/routes/forum.ts、backend/src/routes/auth.ts、backend/tests/integration/auth.test.ts |
+
 | 2026-12-18 19:00 | [release] 版本号升级至 V4.17.11-beta — 并发一致性 + 前端体验（第十二批） | 全项目 |
 | 2026-12-18 19:00 | [fix] 点赞并发幂等与事务、用户搜索页码、我的作品分页、上传超时与取消 (V4.17.11-beta) — (1) photos 点赞/取消改为 withTransaction + INSERT OR IGNORE/DELETE 的 changes 判据（并发重复点赞原会 500、并发取消会误扣计数），通知仅在真正新增点赞时发；新增并发回归测试（旧代码 500）；(2) 管理端 UsersPage 关键词防抖时 setPage(1)；(3) MyWorksPage 新增 total/page/loadingMore 与「加载更多」按钮，修正顶部「共 N 张」文案；(4) presignedUpload 增加 30s/60s fetch 超时与 300s xhr.timeout + 统一 netFail 文案，桌面 UploadPage 新增上传中「取消上传」按钮（中止并静默回填步骤）。验证：后端 36 套件 569 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/photos.ts、backend/tests/integration/photos.test.ts、src/admin/UsersPage.tsx、src/features/profile/MyWorksPage.tsx、src/features/upload/presignedUpload.ts、src/features/upload/UploadPage.tsx |
 

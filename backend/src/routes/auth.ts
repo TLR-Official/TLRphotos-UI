@@ -944,8 +944,14 @@ router.put('/me', async (req, res) => {
       bio,
       website,
       location,
-      // 自定义字段序列化为 JSON 字符串便于持久化
-      custom_fields: custom_fields ? JSON.stringify(custom_fields) : null,
+      // V4.17.12 修复：仅在请求显式携带 custom_fields 时才更新该字段。
+      // 原实现 `custom_fields ? JSON.stringify(custom_fields) : null` 会把「未传」
+      // 也写成 null —— 只改昵称/简介的 PUT /me 会把用户的自定义资料项整块清空
+      // （与 V4.16.1 已修的 avatar_url 被清空属同类数据丢失 bug）。
+      // updateUser 对 undefined 会跳过，因此未传时保持原值。
+      ...(custom_fields !== undefined
+        ? { custom_fields: custom_fields ? JSON.stringify(custom_fields) : null }
+        : {}),
     });
 
     // 昵称实际变更后留痕（用于年度次数限制）

@@ -152,12 +152,15 @@ router.post('/threads', requireVerifiedEmail, async (req, res) => {
 
     const id = randomUUID();
     const nowIso = new Date().toISOString();
-    await db.run(
-      `INSERT INTO forum_threads (id, board_id, title, content_md, author_id, author_name, author_title, status, is_pinned, view_count, like_count, reply_count, ref_type, ref_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'published', 0, 0, 0, 0, ?, ?, ?, ?)`,
-      [id, board_id, title.trim(), content_md, authUser.id, authUser.username || authUser.email, authUser.user_title || null, ref_type || null, ref_id || null, nowIso, nowIso]
-    );
-    await db.run('UPDATE forum_boards SET thread_count = thread_count + 1 WHERE id = ?', [board_id]);
+    // V4.17.12：帖子与板块计数放进同一事务，避免插入成功但计数 +1 失败（或反之）
+    await withTransaction(async () => {
+      await db.run(
+        `INSERT INTO forum_threads (id, board_id, title, content_md, author_id, author_name, author_title, status, is_pinned, view_count, like_count, reply_count, ref_type, ref_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'published', 0, 0, 0, 0, ?, ?, ?, ?)`,
+        [id, board_id, title.trim(), content_md, authUser.id, authUser.username || authUser.email, authUser.user_title || null, ref_type || null, ref_id || null, nowIso, nowIso]
+      );
+      await db.run('UPDATE forum_boards SET thread_count = thread_count + 1 WHERE id = ?', [board_id]);
+    });
 
     res.status(201).json({ success: true, data: { id } });
   } catch (e) {

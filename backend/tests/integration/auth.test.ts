@@ -441,3 +441,47 @@ describe('V4.17.7 改密使旧 JWT 失效（token_version）', () => {
     }
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.12 回归：PUT /me 未携带 custom_fields 时不得清空已有自定义资料项
+// ═══════════════════════════════════════════════════════════════════════════
+describe('V4.17.12 PUT /me custom_fields 不被隐式清空', () => {
+  it('只改简介（不传 custom_fields）应保留原有自定义资料项', async () => {
+    const email = `cf-keep-${Date.now()}@example.com`;
+    const code = await requestRegisterCode(email);
+    const registered = await request(app)
+      .post('/api/auth/register')
+      .send({ email, password: 'Test123456', username: 'cf-keep-user', code });
+    expect(registered.status).toBe(201);
+    const token = registered.body.data.token as string;
+
+    // 1) 先写入自定义资料项
+    const first = await request(app)
+      .put('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ custom_fields: { 常驻机型: { value: 'A320', isPrivate: false } } });
+    expect(first.status).toBe(200);
+
+    // 2) 只修改 bio，不带 custom_fields 字段
+    const second = await request(app)
+      .put('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ bio: '只改简介' });
+    expect(second.status).toBe(200);
+
+    // 3) 关键断言：自定义资料项仍在
+    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.data.custom_fields).toBeTruthy();
+    expect(me.body.data.custom_fields['常驻机型']?.value).toBe('A320');
+
+    // 4) 显式传空对象仍可清空（保持既有语义）
+    const third = await request(app)
+      .put('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ custom_fields: {} });
+    expect(third.status).toBe(200);
+    const me2 = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    expect(Object.keys(me2.body.data.custom_fields || {})).toHaveLength(0);
+  });
+});

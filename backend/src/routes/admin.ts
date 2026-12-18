@@ -24,7 +24,7 @@ import {
 } from '../services/adminService';
 import { getLockRemaining, recordFailure, clearFailures } from '../services/adminLoginGuard';
 import { isValidEmail } from '../services/authService';
-import { db } from '../db';
+import { db, withTransaction } from '../db';
 import { tagsDb } from '../db/tagsDb';
 import { getProxyUrl } from '../utils/url';
 import { formatLocalDateTime } from '../utils/datetime';
@@ -1315,6 +1315,20 @@ router.delete('/photos/:id', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES)
     extractKey(photo.detail_key),
   ].filter(Boolean) as string[];
 
+  // V4.17.12：六张表的删除改为同一事务；OSS 删除移到事务提交之后。
+  // 原实现逐个 DELETE 无事务，中途失败会留下孤儿数据（点赞/评论/申诉已删、照片还在），
+  // 且先删 OSS 后删库：库操作失败时照片还在但图片已丢，页面直接破图。
+  await withTransaction(async () => {
+    await db.run('DELETE FROM photo_likes WHERE photo_id = ?', [photo.id]);
+    await db.run('DELETE FROM photo_views WHERE photo_id = ?', [photo.id]);
+    await db.run("DELETE FROM comments WHERE subject_type = 'photo' AND subject_id = ?", [photo.id]);
+    // V4.15.0：未过审照片可删后，同步清理其申诉记录，避免孤儿数据
+    await db.run('DELETE FROM appeals WHERE photo_id = ?', [photo.id]);
+    // V4.13.0：清理异步处理任务，避免 Worker 继续处理已删除照片
+    await db.run('DELETE FROM photo_tasks WHERE photo_id = ?', [photo.id]);
+    await db.run('DELETE FROM photos WHERE id = ?', [photo.id]);
+  });
+
   for (const key of new Set(keys)) {
     try {
       await deleteFromOSS(key);
@@ -1322,15 +1336,6 @@ router.delete('/photos/:id', adminAuthMiddleware, requireRole(PHOTO_AUDIT_ROLES)
       console.warn(`[Admin] OSS 删除失败 photo=${photo.id} key=${key}:`, error);
     }
   }
-
-  await db.run('DELETE FROM photo_likes WHERE photo_id = ?', [photo.id]);
-  await db.run('DELETE FROM photo_views WHERE photo_id = ?', [photo.id]);
-  await db.run("DELETE FROM comments WHERE subject_type = 'photo' AND subject_id = ?", [photo.id]);
-  // V4.15.0：未过审照片可删后，同步清理其申诉记录，避免孤儿数据
-  await db.run('DELETE FROM appeals WHERE photo_id = ?', [photo.id]);
-  // V4.13.0：清理异步处理任务，避免 Worker 继续处理已删除照片
-  await db.run('DELETE FROM photo_tasks WHERE photo_id = ?', [photo.id]);
-  await db.run('DELETE FROM photos WHERE id = ?', [photo.id]);
 
   await logAdminAction(req.admin, 'delete_photo', 'photo', photo.id, {
     title: photo.title,
@@ -2140,6 +2145,8 @@ router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
   if (!req.admin) {
     return res.status(401).json({ success: false, message: '未授权' });
   }
+  // V4.17.12：提前捕获以在事务回调内保持非空类型收窄
+  const adminActor = req.admin;
 
   const { decision, response, reviewer_fault } = req.body;
   if (decision !== 'approve' && decision !== 'reject') {
@@ -2168,14 +2175,20 @@ router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
     appeal.photo_id,
   ]);
 
+  // V4.17.12：把「照片状态 + 申诉状态 + 通知 + 处分」包进同一事务。
+  // 原实现先发通知、后改申诉状态，最后一步失败时用户已收到「申诉已通过」
+  // 但申诉仍是 pending；中途失败也会留下只改了一半的数据。
+  // V4.17.12：该 400 分支必须在事务之外 —— 回调内 return 只退出回调，不会终止路由
+  if (effectiveDecision === 'approve' && !photo) {
+    return res.status(400).json({ success: false, message: '关联照片已不存在，无法恢复' });
+  }
+
+  await withTransaction(async () => {
   if (effectiveDecision === 'approve') {
-    if (!photo) {
-      return res.status(400).json({ success: false, message: '关联照片已不存在，无法恢复' });
-    }
     // 照片恢复为 approved，reviewed_by 更新为裁决人
     await db.run(
       'UPDATE photos SET status = "approved", rejection_reason = NULL, reviewed_by = ?, reviewed_at = ? WHERE id = ?',
-      [req.admin.id, nowIso, appeal.photo_id]
+      [adminActor.id, nowIso, appeal.photo_id]
     );
     if (appeal.user_id) {
       await createNotification({
@@ -2203,7 +2216,7 @@ router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
   }
 
   // 判定审核员有责：写入处分记录（mistake=警告，violation=违规待处罚）
-  if (fault !== 'none' && photo?.reviewed_by && photo.reviewed_by !== req.admin.id) {
+  if (fault !== 'none' && photo?.reviewed_by && photo.reviewed_by !== adminActor.id) {
     await db.run(
       `INSERT INTO admin_warnings (id, admin_id, appeal_id, photo_id, severity, reason, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -2214,7 +2227,7 @@ router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
         appeal.photo_id,
         fault === 'violation' ? 'penalty' : 'warning',
         trimmedResponse,
-        req.admin.id,
+        adminActor.id,
         nowIso,
       ]
     );
@@ -2225,7 +2238,7 @@ router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
     [
       effectiveDecision === 'approve' ? 'approved' : 'rejected',
       trimmedResponse,
-      req.admin.id,
+      adminActor.id,
       nowIso,
       fault,
       photo?.reviewed_by || null,
@@ -2233,6 +2246,7 @@ router.put('/appeals/:id/decide', adminAuthMiddleware, requireRole(PHOTO_AUDIT_R
     ]
   );
 
+  });
   await logAdminAction(req.admin, 'decide_appeal', 'appeal', appeal.id, {
     decision: effectiveDecision,
     requested_decision: decision,
