@@ -504,17 +504,23 @@ router.post('/register', authLimiter, registerGate, async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Registration error:', error);
     // V4.7.0：事务内邀请码失效（并发抢用/停用/过期）统一归一化为 400
     if (error instanceof InviteCodeInvalidError || (error as { code?: string })?.code === 'INVITE_CODE_INVALID') {
       return sendError(res, 400, 'INVITE_CODE_INVALID', '邀请码无效或已失效');
     }
-    const message = error instanceof Error ? error.message : '注册失败';
+    const message = error instanceof Error ? error.message : '';
     // 唯一性冲突（邮箱已注册）归一化为 409
     if (message.includes('已被注册')) {
       return sendError(res, 409, 'ALREADY_REGISTERED', message);
     }
-    res.status(500).json({ success: false, message, code: 'REGISTER_FAILED' });
+    // V4.17.13：仅回显已知的、面向用户的业务文案；其他错误（如 SQLite
+    // `UNIQUE constraint failed: users.email` 这类表结构/内部信息）统一给固定文案，
+    // 原实现直接回显 error.message，绕过 errorHandler 的脱敏。
+    if (message === '邮箱格式不正确') {
+      return sendError(res, 400, 'INVALID_PARAMS', message);
+    }
+    console.error('Registration error:', error);
+    res.status(500).json({ success: false, message: '注册失败，请稍后再试', code: 'REGISTER_FAILED' });
   }
 });
 
@@ -980,7 +986,8 @@ router.put('/me', async (req, res) => {
     });
   } catch (error) {
     console.error('Update user error:', error);
-    res.status(500).json({ success: false, message: error instanceof Error ? error.message : '更新用户信息失败' });
+    // V4.17.13：不直接回显 error.message（可能包含 SQLite 约束/表结构等内部信息）
+    res.status(500).json({ success: false, message: '更新用户信息失败，请稍后再试' });
   }
 });
 
@@ -1356,7 +1363,7 @@ router.post('/refresh', async (req, res) => {
       return res.status(401).json({ success: false, message: '会话已过期或无效' });
     }
 
-    const user = await getUserById(session.user_id);
+    let user = await getUserById(session.user_id);
 
     if (!user) {
       // 用户已被删除：清理孤儿会话
@@ -1364,8 +1371,31 @@ router.post('/refresh', async (req, res) => {
       return res.status(404).json({ success: false, message: '用户不存在' });
     }
 
+    // V4.17.13 安全修复：/refresh 补上封禁/禁用检查（与 loadAuthUser 同口径）。
+    // 原实现只判用户是否存在 —— 若会话未被删除（如某些处罚路径/改密路径未清理），
+    // 被封禁或禁用的用户仍可用 session_token 无限换取新 JWT。
+    if (user.banned_at) {
+      // L3 限时封禁到期则自愈放行；永久封禁维持 401
+      const healed = await clearExpiredBan(user.id);
+      if (!healed) {
+        return res.status(401).json({ success: false, message: '该账号已被封禁', code: 'USER_BANNED' });
+      }
+      const refreshed = await getUserById(session.user_id);
+      if (refreshed) user = refreshed;
+    }
+    if (!user.is_active) {
+      return res.status(401).json({ success: false, message: '用户已被禁用', code: 'USER_DISABLED' });
+    }
+
     // 签发新 JWT
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+    // V4.17.13：载荷加入 tv（token_version），与 issueLoginResult 口径一致。
+    // 原实现签发的 token 缺 tv，loadAuthUser 会按 0 处理 → 用户改密后
+    // token_version 已 +1，refresh 换来的新 token 反而立刻被判为已撤销。
+    const token = jwt.sign(
+      { userId: user.id, tv: user.token_version ?? 0 },
+      JWT_SECRET,
+      { expiresIn: JWT_EXPIRES_IN }
+    );
 
     // 刷新会话活跃时间，避免会话因长时间未操作而过期
     await updateLastActive(session_token);

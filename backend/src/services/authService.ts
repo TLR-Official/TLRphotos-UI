@@ -221,10 +221,19 @@ export async function login(email: string, password: string, remember?: boolean,
  * @param password 明文密码
  * @returns 密码校验通过的用户实体
  */
+/**
+ * 预生成的 dummy bcrypt 哈希：用户不存在时仍执行一次 compare，消除登录时序差（V4.17.13）。
+ * 与 adminService 的 DUMMY_HASH 同一做法：否则「邮箱不存在」会立即返回，
+ * 而「密码错误」要等一次 bcrypt 比较（约几十~百毫秒），可被用来枚举已注册邮箱。
+ */
+const USER_DUMMY_HASH = bcrypt.hashSync(`dummy-${Date.now()}-${Math.random()}`, 10);
+
 export async function verifyPasswordOnly(email: string, password: string): Promise<User> {
   const user = await findUserByEmail(email);
 
   if (!user) {
+    // 用户不存在时也执行一次 bcrypt 比较，保持与「密码错误」路径耗时一致
+    await bcrypt.compare(password, USER_DUMMY_HASH);
     throw new Error('账号或密码错误');
   }
 

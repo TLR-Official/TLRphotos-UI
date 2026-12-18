@@ -485,3 +485,58 @@ describe('V4.17.12 PUT /me custom_fields 不被隐式清空', () => {
     expect(Object.keys(me2.body.data.custom_fields || {})).toHaveLength(0);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.13 回归：/refresh 的封禁/禁用检查 + 新 JWT 携带 tv
+// ═══════════════════════════════════════════════════════════════════════════
+describe('V4.17.13 /refresh 安全检查', () => {
+  async function registerUser(prefix: string) {
+    const email = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+    const code = await requestRegisterCode(email);
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email, password: 'Test123456', username: `${prefix}-user`, code });
+    expect(res.status).toBe(201);
+    return {
+      email,
+      token: res.body.data.token as string,
+      session_token: res.body.data.session_token as string,
+    };
+  }
+
+  it('被永久封禁的用户用 session_token 刷新应 401 USER_BANNED', async () => {
+    const { db } = await import('../../src/db');
+    const u = await registerUser('refresh-banned');
+    expect(u.session_token).toBeTruthy();
+
+    await db.run(
+      'UPDATE users SET banned_at = ?, banned_until = NULL, is_active = 0 WHERE email = ?',
+      [new Date().toISOString(), u.email]
+    );
+
+    const res = await request(app).post('/api/auth/refresh').send({ session_token: u.session_token });
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe('USER_BANNED');
+  });
+
+  it('被禁用的用户刷新应 401 USER_DISABLED', async () => {
+    const { db } = await import('../../src/db');
+    const u = await registerUser('refresh-disabled');
+    await db.run('UPDATE users SET is_active = 0 WHERE email = ?', [u.email]);
+
+    const res = await request(app).post('/api/auth/refresh').send({ session_token: u.session_token });
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe('USER_DISABLED');
+  });
+
+  it('正常用户刷新得到的新 token 可访问 /me（且 tv 校验通过）', async () => {
+    const u = await registerUser('refresh-ok');
+    const res = await request(app).post('/api/auth/refresh').send({ session_token: u.session_token });
+    expect(res.status).toBe(200);
+    const newToken = res.body.data.token as string;
+    expect(newToken).toBeTruthy();
+
+    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${newToken}`);
+    expect(me.status).toBe(200);
+  });
+});

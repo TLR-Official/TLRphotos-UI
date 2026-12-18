@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 19:25 | [release] 版本号升级至 V4.17.13-beta — 认证安全与移动端体验（第十四批） | 全项目 |
+| 2026-12-18 19:25 | [fix] /refresh 封禁检查与 tv、登录时序、错误脱敏、移动端描述可选 (V4.17.13-beta) — (1) /refresh 补封禁/禁用检查（401 USER_BANNED / USER_DISABLED，L3 限时封禁到期自愈）与 tv 载荷（原缺 tv，改密后 refresh 换的 token 会立刻被判撤销）；(2) verifyPasswordOnly 补 dummy bcrypt compare，消除「邮箱不存在立即返回 vs 密码错误要等 bcrypt」的时序枚举；(3) 注册与 PUT /me 的 catch 不再回显原始 error.message（避免 SQLite 约束等内部信息泄露）；(4) 移动端上传描述改为可选，与桌面端/后端一致。新增 3 例 /refresh 回归测试（旧代码 2 例失败）。验证：后端 36 套件 573 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/auth.ts、backend/src/services/authService.ts、backend/tests/integration/auth.test.ts、src/features/upload/mobile/MobileUploadPage.tsx |
+
 | 2026-12-18 19:15 | [release] 版本号升级至 V4.17.12-beta — 数据一致性（第十三批） | 全项目 |
 | 2026-12-18 19:15 | [fix] 删除/申诉/发帖事务化与 custom_fields 保留 (V4.17.12-beta) — (1) 用户端与管理端删照片改为 withTransaction，OSS 删除移到提交后（原先先删 OSS 再删库，库失败会破图）；(2) 申诉裁决：照片状态/申诉状态/通知/处分/admin_warnings 入同一事务，并把「关联照片不存在」400 分支移出回调；(3) 论坛发帖 INSERT + thread_count+1 入事务；(4) PUT /me 仅在显式携带 custom_fields 时更新（原会把未传写成 null，清空用户自定义资料）。新增 custom_fields 保留回归测试（旧代码下返回 null）。验证：后端 36 套件 570 用例全绿，tsc 0 error | backend/src/routes/admin.ts、backend/src/routes/photos.ts、backend/src/routes/forum.ts、backend/src/routes/auth.ts、backend/tests/integration/auth.test.ts |
 

@@ -375,10 +375,9 @@ export function MobileUploadPage() {
         setError('请填写标题');
         return;
       }
-      if (!description.trim()) {
-        setError('请填写照片描述');
-        return;
-      }
+      // V4.17.13：移除「描述必填」校验 —— 桌面端与后端均把描述视为可选
+      // （桌面占位符明确写「可选」），移动端却强制要求且 UI 未标必填星号，
+      // 用户点下一步只会看到「请填写照片描述」而找不到必填标识。现与桌面端对齐。
       if (!category) {
         setError('请选择分区');
         return;
@@ -800,7 +799,7 @@ export function MobileUploadPage() {
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="请输入照片描述"
+                  placeholder="请输入照片描述（可选）"
                   rows={3}
                   className="w-full resize-none rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-800 focus:border-blue-700 focus:outline-none focus:ring-1 focus:ring-blue-700"
                 />
