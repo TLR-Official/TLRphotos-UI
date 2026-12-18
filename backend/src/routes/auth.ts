@@ -354,18 +354,15 @@ router.post('/email/code/send', otpCooldownLimiter, otpTargetHourLimiter, otpIpH
       if (conflict && conflict.id !== binderId) {
         return sendError(res, 409, 'ALREADY_REGISTERED', '该邮箱已被其他账号绑定');
       }
-    } else {
-      // 登录 / 注册场景：检查邮箱注册状态
-      const existing = await findUserByEmail(trimmedEmail);
-      if (scene === 'login' && !existing) {
-        return sendError(res, 404, 'EMAIL_NOT_REGISTERED', '该邮箱未注册');
-      }
-      if (scene === 'register' && existing) {
-        return sendError(res, 409, 'ALREADY_REGISTERED', '该邮箱已被注册');
-      }
     }
 
-    // Turnstile 人机验证（register 场景 action=register，其余 action=login），测试环境支持 tokens 绕过
+    // V4.17.9 安全修复：Turnstile 人机验证**前移**，先于邮箱存在性判断。
+    //
+    // 历史缺陷：邮箱存在性检查（login 不存在返回 404 EMAIL_NOT_REGISTERED、
+    // register 已存在返回 409 ALREADY_REGISTERED）位于 Turnstile 校验之前，
+    // 导致任意匿名请求**无需携带任何 turnstile_token** 即可批量判定
+    // 「某邮箱是否为本站用户」—— 既可被用于隐私探测，也为精准钓鱼/撞库定向。
+    // 现调整为：格式校验 → Turnstile → 存在性判断 → 发码。
     if (!isTestBypass(tokens)) {
       const verdict = await verifyTurnstileToken(
         turnstile_token,
@@ -374,6 +371,17 @@ router.post('/email/code/send', otpCooldownLimiter, otpTargetHourLimiter, otpIpH
       );
       if (!verdict.ok) {
         return sendError(res, verdict.status, 'HUMAN_VERIFICATION_REQUIRED', verdict.message);
+      }
+    }
+
+    // 人机验证通过后再判断邮箱注册状态（非 bind_email 场景）
+    if (scene !== 'bind_email') {
+      const existing = await findUserByEmail(trimmedEmail);
+      if (scene === 'login' && !existing) {
+        return sendError(res, 404, 'EMAIL_NOT_REGISTERED', '该邮箱未注册');
+      }
+      if (scene === 'register' && existing) {
+        return sendError(res, 409, 'ALREADY_REGISTERED', '该邮箱已被注册');
       }
     }
 

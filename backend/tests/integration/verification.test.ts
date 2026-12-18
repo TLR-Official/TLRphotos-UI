@@ -246,3 +246,56 @@ describe('人机验证临时撤销开关（V4.16.2）', () => {
     expect(denied?.payload.code).toBe('HUMAN_VERIFICATION_REQUIRED');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// V4.17.9 安全修复：未过人机验证不得探测邮箱是否注册
+// ═══════════════════════════════════════════════════════════════════════════
+describe('V4.17.9 邮箱枚举防护：Turnstile 校验前置于存在性判断', () => {
+  /**
+   * 历史缺陷：`POST /api/auth/email/code/send` 先做邮箱存在性判断
+   * （login 不存在 → 404 EMAIL_NOT_REGISTERED，register 已存在 → 409 ALREADY_REGISTERED），
+   * 之后才做 Turnstile 校验。于是任意匿名请求**不带任何 turnstile_token**
+   * 就能批量判定「某邮箱是否为本站用户」。
+   *
+   * 修复后顺序为：格式校验 → Turnstile → 存在性判断 → 发码。
+   * 未通过人机验证的请求，无论邮箱是否存在，都应返回同一个人机验证错误。
+   */
+  it('未通过人机验证时：未注册邮箱与已注册邮箱返回相同的 HUMAN_VERIFICATION_REQUIRED', async () => {
+    // 先经绕过通道准备一个真实存在的账号
+    const reg = await registerViaBypass('enum-exists@example.com', 'enumuser');
+    expect(reg.status).toBe(201);
+
+    const unregistered = await request(appGate)
+      .post('/api/auth/email/code/send')
+      .send({ email: `enum-missing-${Date.now()}@example.com`, scene: 'login' });
+
+    const registered = await request(appGate)
+      .post('/api/auth/email/code/send')
+      .send({ email: 'enum-exists@example.com', scene: 'login' });
+
+    // 关键断言：不得出现 404 EMAIL_NOT_REGISTERED（那等于告诉攻击者「该邮箱未注册」）
+    expect(unregistered.body.code).toBe('HUMAN_VERIFICATION_REQUIRED');
+    expect(registered.body.code).toBe('HUMAN_VERIFICATION_REQUIRED');
+    expect(unregistered.body.code).toBe(registered.body.code);
+    expect(unregistered.status).toBe(registered.status);
+  });
+
+  it('register 场景未通过人机验证时：已存在邮箱不得返回 409 ALREADY_REGISTERED', async () => {
+    const res = await request(appGate)
+      .post('/api/auth/email/code/send')
+      .send({ email: 'enum-exists@example.com', scene: 'register' });
+
+    expect(res.body.code).toBe('HUMAN_VERIFICATION_REQUIRED');
+    expect(res.body.code).not.toBe('ALREADY_REGISTERED');
+  });
+
+  it('通过人机验证（测试绕过令牌）后，存在性判断仍按原语义返回', async () => {
+    const res = await request(appBypass)
+      .post('/api/auth/email/code/send')
+      .send({ email: `enum-missing-bypass-${Date.now()}@example.com`, scene: 'login' });
+
+    // 绕过 Turnstile 后，仍应正确告知「该邮箱未注册」（功能语义不变）
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('EMAIL_NOT_REGISTERED');
+  });
+});

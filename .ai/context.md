@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-18 18:30 | [release] 版本号升级至 V4.17.9-beta — 邮箱枚举防护（第十批） | 全项目 |
+| 2026-12-18 18:30 | [fix] 邮箱枚举防护：Turnstile 前置于存在性判断 (V4.17.9-beta) — `POST /api/auth/email/code/send` 原先判断邮箱是否存在（login 404 EMAIL_NOT_REGISTERED / register 409 ALREADY_REGISTERED）再做 Turnstile 校验，匿名请求不带 turnstile_token 即可批量探测某邮箱是否注册；改为「格式校验 → Turnstile → 存在性判断 → 发码」，未过人机验证时两种邮箱返回相同的 HUMAN_VERIFICATION_REQUIRED。新增 3 个回归测试（2 例在旧代码下失败、新代码下通过）。验证：后端 35 套件 566 用例全绿 | backend/src/routes/auth.ts、backend/tests/integration/verification.test.ts |
+
 | 2026-12-13 21:28 | [release] 版本号升级至 V4.17.8-beta — 前端交互修复（第九批） | 全项目 |
 | 2026-12-13 21:28 | [fix] 偏好设置生效与自定义字段焦点修复 (V4.17.8-beta) — (1) `src/utils/preferences.ts` 的 8 项偏好此前只被个人中心写入 localStorage、**全项目无任何读取方**，属假开关（关闭「轮播自动播放」后轮播照转、改「画廊默认排序」无效果）；现让 PhotoCarousel 读取 carouselAutoplay/carouselInterval（替代硬编码 4000ms）、GalleryPage 初始 sortBy/sortOrder 读取 gallerySortBy/gallerySortOrder（含白名单校验防脏值）；(2) 自定义资料项「字段名」输入丢焦点：原 `key={key}` 且 onChange 直接改写 custom_fields 键，输入首字符即触发 React 卸载重建 input；改为稳定序号作 key + `customFieldNames` 草稿状态，提交时再映射回键；(3) 设置页「即时生效」文案改为如实说明。验证：前端 7 套件 52 用例全绿、oxlint 0 error/27 warning（与基线持平）、tsc -b 0 error、构建成功（主包 284.61 kB / gzip 84.76 kB） | src/utils/preferences.ts、src/features/gallery/PhotoCarousel.tsx、src/features/gallery/GalleryPage.tsx、src/features/profile/ProfilePage.tsx |
 
