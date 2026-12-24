@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-24 21:15 | [release] 版本号升级至 V4.17.16-beta — 备份清理逻辑修复 | 全项目 |
+| 2026-12-24 21:15 | [fix] 修复每日备份清理把主库备份删空 (V4.17.16-beta) — `backend/scripts/backup-db.ts` 的 pruneBackups 把 database-*/tags-* 混合排序后删前 N 个，字典序 database 在前 → 主库备份总被先删，目录实测只剩 14 个 tags 备份、无任何 database-*.db；改为按库分别保留 14 份。 | backend/scripts/backup-db.ts |
+
 | 2026-12-18 19:45 | [release] 版本号升级至 V4.17.15-beta — 限流与前端竞态收尾（第十六批） | 全项目 |
 | 2026-12-18 19:45 | [fix] 改密限速与列表请求竞态守卫 (V4.17.15-beta) — (1) PUT /me/password 加 createRateLimiter(5 次/15 分钟)；(2) UsersPage fetchUsers 加 fetchSeqRef 序号守卫；(3) MyWorksPage 列表加载加 listSeqRef 守卫，loadMore 在筛选变化后丢弃旧结果。验证：后端 36 套件 574 用例全绿，前端 7 套件 52 用例全绿、oxlint 0 error/27 warning、构建成功 | backend/src/routes/auth.ts、src/admin/UsersPage.tsx、src/features/profile/MyWorksPage.tsx |
 

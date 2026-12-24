@@ -35,18 +35,28 @@ function sqlLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-/** 清理超出保留份数的旧备份（按文件名升序删除最旧） */
+/**
+ * 清理超出保留份数的旧备份（按文件名升序删除最旧）。
+ *
+ * V4.17.16 修复：按库分别计算保留份数。
+ * 原实现把所有 `database-*` 与 `tags-*` 混在同一列表里按文件名排序，再删除
+ * 前 `files.length - keep` 个。字典序中 `database-` 排在 `tags-` 之前，于是
+ * 每个库超限时先被删掉的永远是 database 备份 —— 每日任务每天只留下 tags 备份，
+ * 主库备份被删空（已实测复现：backups 目录只剩 14 个 tags，无任何 database-*.db）。
+ */
 function pruneBackups(keep: number): void {
   if (!fs.existsSync(BACKUP_DIR)) return;
-  const files = fs
-    .readdirSync(BACKUP_DIR)
-    .filter((name) => /^(database|tags)-.+\.db$/.test(name))
-    .sort();
-  const overflow = files.length - keep;
-  if (overflow <= 0) return;
-  for (const name of files.slice(0, overflow)) {
-    fs.unlinkSync(path.join(BACKUP_DIR, name));
-    console.log(`[Backup] 已清理旧备份: ${name}`);
+  const allNames = fs.readdirSync(BACKUP_DIR);
+  for (const label of ['database', 'tags'] as const) {
+    const files = allNames
+      .filter((name) => name.startsWith(`${label}-`) && name.endsWith('.db'))
+      .sort();
+    const overflow = files.length - keep;
+    if (overflow <= 0) continue;
+    for (const name of files.slice(0, overflow)) {
+      fs.unlinkSync(path.join(BACKUP_DIR, name));
+      console.log(`[Backup] 已清理旧备份: ${name}`);
+    }
   }
 }
 
