@@ -193,3 +193,18 @@ git fetch-retry origin
 5. `docs/rules/版本管理规则.md`（发版时，读「当前版本」「版本更新流程」「版本历史记录」表头即可）
 6. `docs/handoff.md`（接手历史任务时）
 7. `docs/codex/README.md`（Codex 环境、MCP 替代能力、全局配置安装）
+
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues（本仓库的议题与规格都存在 GitHub 议题里，用 `gh` CLI 操作）。See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+保留默认五角色分诊标签：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+multi-context —— 多上下文布局：根目录 `GLOSSARY-MAP.md` 指向各子项目的 `GLOSSARY.md`（当前尚未创建）。See `docs/agents/domain.md`.

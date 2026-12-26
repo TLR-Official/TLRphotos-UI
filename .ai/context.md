@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-27 08:00 | [release] 版本号升级至 V4.17.17-beta — 仓库技能配置初始化 | 全项目 |
+| 2026-12-27 08:00 | [docs] setup-matt-pocock-skills：写入 docs/agents 三件套与 AGENTS.md Agent skills 块 (V4.17.17-beta) — issue-tracker.md（GitHub Issues）、triage-labels.md（默认五角色）、domain.md（multi-context，GLOSSARY-MAP.md/GLOSSARY.md 留待首次写词条时创建）；AGENTS.md 追加 ## Agent skills；仓库 Labels 补齐 needs-triage / needs-info / ready-for-agent / ready-for-human（wontfix、wayfinder:* 已有） | docs/agents/issue-tracker.md、docs/agents/triage-labels.md、docs/agents/domain.md、AGENTS.md |
+
 | 2026-12-24 21:15 | [release] 版本号升级至 V4.17.16-beta — 备份清理逻辑修复 | 全项目 |
 | 2026-12-24 21:15 | [fix] 修复每日备份清理把主库备份删空 (V4.17.16-beta) — `backend/scripts/backup-db.ts` 的 pruneBackups 把 database-*/tags-* 混合排序后删前 N 个，字典序 database 在前 → 主库备份总被先删，目录实测只剩 14 个 tags 备份、无任何 database-*.db；改为按库分别保留 14 份。 | backend/scripts/backup-db.ts |
 
