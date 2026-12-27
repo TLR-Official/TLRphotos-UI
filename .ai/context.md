@@ -140,22 +140,22 @@
 
 ***
 
-## 7. 项目目录结构（规划）
+## 7. 项目目录结构
 
 ```
-TLRphotos/
-├── .ai/
-│   └── context.md              # 本文档
-├── src/
-│   ├── features/               # 业务功能模块
-│   ├── shared/                 # 共享组件与工具
-│   ├── App.tsx                 # 应用入口
-│   └── main.tsx                # React 挂载点
-├── public/                      # 静态资源
-├── package.json
-├── vite.config.ts
-└── tailwind.config.js
+TLRphotos-UI/
+├── .ai/context.md            # 项目上下文 + Changelog（超 160 KB，只读顶部）
+├── AGENTS.md                 # 仓库工作指南（最高优先级）
+├── src/                      # 前端：features / shared / api / admin / utils / test
+├── backend/                  # 后端：src（routes · services）· docs/api.md · tests · scripts
+├── docs/                     # rules / plans / specs / agents / handoff.md / 原型与调研记录
+├── public/                   # 静态资源（rule-files 规则 PDF 等）
+├── scripts/data/             # 构建期数据生成脚本（build-tools-data.mjs）
+├── package.json · vite.config.ts · tsconfig*.json · vitest.fe.config.ts
+└── dist/                     # 构建产物（不入库）
 ```
+
+> 注：Tailwind CSS v4 通过 `@tailwindcss/vite` 接入，已无 `tailwind.config.js`。
 
 ***
 
@@ -177,6 +177,9 @@ TLRphotos/
 | 2026-06-30 | TypeScript 类型修复：ThemeContext 和 MouseFollowBackground | ✅ 完成 |
 | 2026-07-01 | 首页布局重构：轮播图左中位置 + 右侧专栏 + 底部疏松图片                       | ✅ 完成 |
 | 2026-07-01 | 专栏功能：列表组件 + 详情页 + Markdown/LaTeX 渲染                  | ✅ 完成 |
+| 2026-12-27 | 小工具箱一期（V4.18.0-beta）：/tools 首页 + A/F/D/G 四工具；机场 1340 条补经纬度 | ✅ 完成 |
+| 2026-12-27 | 小工具箱二期（V4.19.0-beta）：B/C/E/H 四工具 + 全站数据源升级（时区 / 前缀国家 / 航司码表） | ✅ 完成 |
+| 2026-12-27 | 项目收尾，正式进入 **V5.0.0-beta** 时代：文档同步（README / handoff / context）+ 临时工作树清理 | ✅ 完成 |
 
 ### Git 仓库信息
 
@@ -187,6 +190,9 @@ TLRphotos/
 ***
 
 ## Changelog
+
+| 2026-12-27 23:17 | [release] 版本号升级至 V5.0.0-beta —— 项目收尾，正式进入 V5 时代 | 全项目 |
+| 2026-12-27 23:17 | [docs] 项目收尾：README / docs/handoff.md / .ai/context.md 同步到 V4.19 现状（8 个工具、数据源、目录结构、下一步）；清理 4 个一次性 worktree；V5.0.0-beta 里程碑 | README.md、docs/handoff.md、.ai/context.md、docs/rules/版本管理规则.md |
 
 | 2026-12-27 13:31 | [release] 版本号升级至 V4.19.0-beta — 小工具箱二期四工具 + 全站航空数据源升级 | 全项目 |
 | 2026-12-27 13:31 | [feat] 小工具箱二期 + 全站数据源升级 (V4.19.0-beta) — **D1** airportData 1340 条补 IANA 时区（OPTD 1,329 + 11 国家默认；CN 统一 Asia/Shanghai；7→8 元组、AirportMatch.tz）+ GoldenHourTool 选机场自动切时区/手改保留/恢复自动；**D2** registrationPrefix.ts + registrationPrefixData.ts（marcaicart MIT 220 条/759 规则）→ AircraftInfoCard 未登录/未命中/失败时显示「注册地（按注册号前缀推断，仅供参考）」；**D3** data/airlineCodes.ts（OPTD 活跃 939 行、22 重码 IATA）；**U0** toolsRegistry 8 个 id、TOOLS 顺序 A→F→D→G→B→C→E→H、ToolsPage 副标题改、ToolPage 4 分支、ToolsPage.test 8 卡；**U1** lensFov.ts（14 传感器预设）+ LensFovTool（变体 A 表单+结果表）；**U2** exposure.ts（EV/EV100/Sunny16/ND/Brisk/手持）+ ExposureTool；**U3** codeLookup.ts + CodeLookupTool（机场 1340 + 航司 939 + 机型 31，重码多候选）+ data/aircraftTypes.ts；**U4** uploadCheck.ts + UploadCheckTool（50MB+格式硬约束、尺寸/比例/方向仅建议、HEIC 回退 exifr、不上传不发请求）+ 桌面/移动上传页「上传前自检」链接（不阻断）；新增 scripts/data/build-tools-data.mjs；测试 17 套件 118 用例、lint 0 error/27 warning、build 通过（ToolPage 76.53 kB / airportData 132.88 kB，主包 286.32 kB） | src/shared/*、src/features/tools/*、src/features/upload/*、scripts/data/* |
@@ -565,15 +571,16 @@ TLRphotos/
 
 ***
 
-## 9. 下一步计划
+## 9. 下一步计划（V5.0.0-beta 时点）
 
-1. **PocketBase 后端搭建**：在服务器部署 PocketBase，创建 `photos` 数据表
-2. **真实数据接入**：替换 Mock 数据为 PocketBase API 查询
-3. **照片上传功能**：实现上传组件，支持缩略图生成 + R2 存储
-4. **详情页开发**：点击照片卡片跳转到详情页，展示原图
+1. **恢复人机验证**（时间待定）：后端 `HUMAN_VERIFICATION_ENABLED=on` 并重启；前端 `.env.local` 改 `true` / 删除后重新构建
+2. **小工具箱 P2**（二期规划中暂缓）：机场表扩到 4,135 条、航司国家 / 呼号、FAA ACD 388 条机型展示名；更远期的 METAR 天气 / OpenSky 航班动态未立项
+3. **高并发压测**（按用户指令暂缓）：容量结论仍为估算，见 `docs/plans/高并发容量评估与应急预案.md`
+4. **服务器卫生**：清理历史遗留的 `backend/data/test-*.db`
+5. 新增规则写入 `docs/rules/`，`AGENTS.md` 只保留索引与摘要
 
 ***
 
-*文档版本：v0.4*
+*文档版本：v5.0.0-beta*
 *创建日期：2026-06-28*
-*最后更新：2026-06-30*
+*最后更新：2026-12-27*
