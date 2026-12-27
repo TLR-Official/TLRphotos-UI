@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小工具二期 · 低保真原型（wayfinder #18）</title>
+<!--
+  wayfinder #18 原型：二期四工具加入后的 /tools 八卡单网格 + B「镜头视场 / 拍摄距离换算」工具页。
+
+  问题：二期工具长什么样、用起来顺不顺？
+
+  - 首页：按 #19 的定稿做——八卡单网格（桌面 2 列 × 4 行、移动端单列），
+    顺序 A → F → D → G → B → C → E → H，副标题「给飞友、摄影者和上传用户用的几个小工具，选一个开始。」
+    这是已拍板的排布，不做多个变体。
+  - B 工具页：3 个**结构不同**的布局变体，用 ?variant=A|B|C 切换（底部悬浮切换条 / ← → 键）：
+      A · 表单 + 结果表   —— 输入卡 → 等效焦距大数字 → 结果表 → 「填满画面距离」卡
+      B · 视场示意优先   —— 顶部 SVG 视场楔形图 → 4 个大数字 tile → 传感器 chips + 焦距/距离滑块
+      C · 距离对照表     —— 紧凑输入条 → 「充满画面距离」banner → 「各距离能拍多宽」对照表
+  - 传感器 14 条预设与尺寸来自二期调研 note（docs/research/tools-phase2-research.md 的传感器表，2026-12-27）。
+    计算：裁切系数 = 43.27 / 对角线；等效焦距 = f × 裁切系数；
+          视角 = 2·atan(传感器边长 / (2f))；填满画面距离 D = W × f / 传感器宽。
+  - 估算值：按无限远对焦、直线投影（rectilinear）近似，实际受镜头畸变与裁切模式影响。
+  - 一次性原型，不进构建、不接后端。真实实现时重写（纯 TS 函数 + 单测 + Tailwind 组件）。
+-->
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { -webkit-font-smoothing: antialiased; }
+  .proto-switcher { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; }
+  input[type=range] { accent-color: #1d4ed8; }
+</style>
+</head>
+<body class="bg-white text-gray-900">
+
+<!-- 简化站点头：只为让原型「贴着真实页面」看，不是要做的部分 -->
+<header class="border-b border-gray-100">
+  <div class="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
+    <a href="#" onclick="goIndex();return false" class="font-bold text-gray-900">TLRphotos</a>
+    <nav class="hidden md:flex items-center gap-5 text-sm text-slate-600">
+      <span>作品集</span><span>热门推荐</span><span>论坛</span><span>新闻</span>
+      <span class="text-blue-700 font-medium">工具</span>
+      <span>关于我们</span>
+    </nav>
+    <div class="md:hidden text-xs text-gray-400">移动端</div>
+  </div>
+</header>
+
+<main id="app" class="max-w-6xl mx-auto px-4 py-8 pb-32"></main>
+
+<!-- 原型切换条（不属于设计本身；只在 B 工具页出现） -->
+<div id="switcher" class="proto-switcher"></div>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+// 数据
+// ─────────────────────────────────────────────────────────────
+// 八张卡（按 #19 定稿顺序：A → F → D → G → B → C → E → H）
+const TOOLS = [
+  { id:'golden-hour', letter:'A', name:'黄金时刻 / 太阳方位',
+    desc:'选机场与日期，算出日出日落、黄金时刻、蓝调时刻与太阳方位。',
+    audience:['飞友','摄影者'], login:false },
+  { id:'exif', letter:'F', name:'照片 EXIF 查看器',
+    desc:'本地读取照片的拍摄参数（机身、镜头、快门、光圈、ISO），不上传、不落库。',
+    audience:['摄影者','通用'], login:false },
+  { id:'reg-lookup', letter:'D', name:'注册号速查',
+    desc:'输入飞机注册号，查机型、所属航司与注册国家。',
+    audience:['飞友'], login:true },
+  { id:'time-converter', letter:'G', name:'UTC ↔ 本地时间换算',
+    desc:'拍机日志与 ADS-B 的 UTC 时间，和本地时间互相换算。',
+    audience:['飞友'], login:false },
+  { id:'lens-fov', letter:'B', name:'镜头视场 / 拍摄距离换算',
+    desc:'选传感器与焦距，算等效焦距、视角，以及多远能拍满画面。',
+    audience:['摄影者'], login:false },
+  { id:'exposure', letter:'C', name:'曝光 / 快门速算',
+    desc:'EV、Sunny 16、ND 换算与冻结运动快门，快速估出曝光组合。',
+    audience:['摄影者'], login:false },
+  { id:'code-lookup', letter:'E', name:'代码速查',
+    desc:'输入机场、航司或机型代码，速查对应的名称与信息。',
+    audience:['飞友'], login:false },
+  { id:'upload-check', letter:'H', name:'上传前图片自检',
+    desc:'上传前对照规则自查：格式、大小、尺寸、比例与 EXIF 方向。',
+    audience:['通用'], login:false },
+];
+
+// 14 条传感器预设（二期调研 note 的传感器表；尺寸 unit = mm）
+const SENSORS = [
+  { id:'ff',            name:'35mm 全画幅',      w:36.00, h:24.00 },
+  { id:'apsc_canon',    name:'Canon APS-C',      w:22.30, h:14.90 },
+  { id:'apsc',          name:'APS-C 通用',       w:23.50, h:15.60 },
+  { id:'apsc_fuji',     name:'Fujifilm X-T5',    w:23.50, h:15.70 },
+  { id:'m43',           name:'M4/3',             w:17.30, h:13.00 },
+  { id:'one_inch',      name:'1 英寸',           w:13.20, h:8.80 },
+  { id:'medium_format', name:'中画幅 44×33',     w:43.80, h:32.90 },
+  { id:'phone_1128',    name:'手机 1/1.28″',      w:10.07, h:7.56 },
+  { id:'phone_1133',    name:'手机 1/1.33″',      w:9.60,  h:7.20 },
+  { id:'phone_1155',    name:'手机 1/1.55″',      w:8.29,  h:6.22 },
+  { id:'phone_2',       name:'手机 1/2″',         w:6.40,  h:4.80 },
+  { id:'phone_23',      name:'手机 1/2.3″',       w:6.17,  h:4.55 },
+  { id:'phone_25',      name:'手机 1/2.5″',       w:5.76,  h:4.29 },
+  { id:'phone_3',       name:'手机 1/3″',         w:4.80,  h:3.60 },
+];
+
+const QUICK_FOCALS = [14, 24, 35, 50, 85, 135, 200, 400];
+const DISTANCES = [10, 20, 30, 50, 100, 200, 500];
+
+const state = {
+  view: 'index',      // 'index' | 'tool'
+  variant: 'A',       // B 工具页的布局变体
+  sensor: 'ff',
+  focal: 50,          // mm
+  objW: 37.5,         // 想拍下的物体宽度，m（默认例：A320 机长约 37.6 m）
+  dist: 50,           // 变体 B 的距离滑块，m
+};
+
+// ─────────────────────────────────────────────────────────────
+// 计算（纯函数，原型用）
+// ─────────────────────────────────────────────────────────────
+const DEG = 180 / Math.PI;
+const FF_DIAG = 43.27;  // mm，35mm 等效焦距的对角线基准（CIPA DCG-001 口径）
+
+function sensorById(id) { return SENSORS.find(s => s.id === id) || SENSORS[0]; }
+
+function calc(sensor, focal) {
+  const diag = Math.hypot(sensor.w, sensor.h);
+  const crop = FF_DIAG / diag;
+  return {
+    diag,
+    crop,
+    efl: focal * crop,
+    hfov: 2 * Math.atan(sensor.w / (2 * focal)) * DEG,
+    vfov: 2 * Math.atan(sensor.h / (2 * focal)) * DEG,
+    dfov: 2 * Math.atan(diag / (2 * focal)) * DEG,
+  };
+}
+
+// 填满画面所需距离（米）：物体宽 W 米、传感器宽 w mm、焦距 f mm → D = W·f / w
+function fillDistance(objW, focal, sensorW) { return (objW * focal) / sensorW; }
+// 在距离 d（米）处的覆盖尺寸（米）
+function coverage(d, focal, sensorDim) { return (d * sensorDim) / focal; }
+
+const fx = (v, n = 1) => (Number.isFinite(v) ? v.toFixed(n) : '—');
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// ─────────────────────────────────────────────────────────────
+// 首页：/tools 八卡单网格（#19 定稿，不做变体）
+// ─────────────────────────────────────────────────────────────
+const app = document.getElementById('app');
+
+function badge(text, cls) {
+  return `<span class="inline-block px-2 py-0.5 rounded-full text-xs ${cls}">${text}</span>`;
+}
+
+function toolCard(t) {
+  const login = t.login ? badge('需登录', 'bg-amber-50 text-amber-700') : '';
+  const isB = t.id === 'lens-fov';
+  return `
+  <button type="button" data-tool="${t.id}" class="text-left w-full rounded-xl border border-gray-200 bg-white p-5 hover:border-blue-300 hover:shadow-sm transition-all min-h-[44px]${isB ? ' ring-1 ring-blue-100' : ''}">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-blue-50 text-blue-700 font-semibold">${t.letter}</span>
+        <span class="font-semibold text-gray-900">${t.name}</span>
+      </div>
+      ${login}
+    </div>
+    <p class="mt-2 text-sm text-gray-500 leading-relaxed">${t.desc}</p>
+    <div class="mt-3 flex gap-1.5">${t.audience.map(a => badge(a, 'bg-gray-100 text-gray-600')).join('')}</div>
+  </button>`;
+}
+
+function renderIndex() {
+  app.innerHTML = `
+  <div class="mb-8">
+    <h1 class="text-2xl font-bold text-gray-900">小工具</h1>
+    <p class="mt-1 text-sm text-gray-500">给飞友、摄影者和上传用户用的几个小工具，选一个开始。</p>
+  </div>
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    ${TOOLS.map(toolCard).join('')}
+  </div>
+  <p class="mt-8 text-xs text-gray-400">原型 · wayfinder #18：点 B 卡进入「镜头视场」工具页（它有 3 个布局变体可切）；其它卡片只提示。</p>`;
+  app.querySelectorAll('[data-tool]').forEach(el =>
+    el.addEventListener('click', () => openTool(el.getAttribute('data-tool'))));
+}
+
+function openTool(id) {
+  if (id !== 'lens-fov') {
+    const t = TOOLS.find(x => x.id === id);
+    alert('原型只做了 B「镜头视场 / 拍摄距离换算」这一个工具页。\n其它工具（' + (t ? t.name : id) + '）按同样的 ToolShell 外壳与一期样式做。');
+    return;
+  }
+  state.view = 'tool';
+  syncUrl();
+  render();
+  window.scrollTo(0, 0);
+}
+
+function goIndex() {
+  state.view = 'index';
+  history.replaceState(null, '', location.pathname);
+  render();
+}
+
+function syncUrl() {
+  if (state.view === 'tool') history.replaceState(null, '', '?tool=lens-fov&variant=' + state.variant);
+}
+
+// ─────────────────────────────────────────────────────────────
+// B 工具页：公共外壳（ToolShell 头）
+// ─────────────────────────────────────────────────────────────
+function toolHead() {
+  return `
+  <button type="button" id="back" class="text-sm text-blue-700 hover:underline mb-4 inline-flex items-center gap-1 min-h-[44px]">← 返回工具箱</button>
+  <div class="mb-6">
+    <div class="flex items-center gap-2 mb-1">
+      <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 text-blue-700 text-sm font-semibold">B</span>
+      <h1 class="text-2xl font-bold text-gray-900">镜头视场 / 拍摄距离换算</h1>
+    </div>
+    <p class="text-sm text-gray-500">选传感器和焦距，看看等效焦距、视角，以及要站多远才拍得下。</p>
+  </div>`;
+}
+
+function sensorOptions(sel) {
+  return SENSORS.map(s =>
+    `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${s.name}（${s.w.toFixed(2)} × ${s.h.toFixed(2)} mm）</option>`).join('');
+}
+
+// ── 变体 A：表单 + 结果表 ────────────────────────────────────
+function viewA() {
+  const s = sensorById(state.sensor);
+  const c = calc(s, state.focal);
+  const fillD = fillDistance(state.objW, state.focal, s.w);
+  const rows = [
+    ['水平视角', fx(c.hfov) + '°'],
+    ['垂直视角', fx(c.vfov) + '°'],
+    ['对角线视角', fx(c.dfov) + '°'],
+    ['裁切系数', fx(c.crop, 2) + '×'],
+    ['传感器尺寸', fx(s.w, 2) + ' × ' + fx(s.h, 2) + ' mm'],
+  ];
+  return `
+  <div class="rounded-xl border border-gray-200 p-4 md:p-5 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <label class="block">
+        <span class="text-sm font-medium text-gray-700">传感器</span>
+        <select id="sensorSel" class="mt-1 w-full h-11 rounded-lg border border-gray-300 px-3 text-gray-900 bg-white">${sensorOptions(state.sensor)}</select>
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium text-gray-700">焦距（mm）</span>
+        <input id="focalInput" type="number" min="4" max="2000" step="1" value="${state.focal}" class="mt-1 w-full h-11 rounded-lg border border-gray-300 px-3 text-gray-900">
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          ${QUICK_FOCALS.map(f => `<button type="button" data-focal="${f}" class="min-h-[32px] px-2.5 rounded-md border text-xs ${state.focal === f ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:border-blue-300'}">${f}</button>`).join('')}
+        </div>
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium text-gray-700">想拍下的物体宽度（m）</span>
+        <input id="objWInput" type="number" min="0.1" step="1" value="${state.objW}" class="mt-1 w-full h-11 rounded-lg border border-gray-300 px-3 text-gray-900">
+        <p class="mt-1 text-xs text-gray-400">例：A320 机长约 37.6 m</p>
+      </label>
+    </div>
+  </div>
+
+  <div class="rounded-xl bg-blue-50 border border-blue-100 p-4 mb-6">
+    <div class="text-xs text-blue-700 font-medium mb-1">等效焦距（全画幅）</div>
+    <div class="text-3xl font-semibold text-gray-900 tabular-nums">${fx(c.efl, 0)} mm</div>
+    <div class="text-xs text-gray-500 mt-1">${s.name} · 焦距 ${state.focal} mm · 裁切系数 ${fx(c.crop, 2)}×</div>
+  </div>
+
+  <div class="rounded-xl border border-gray-200 overflow-hidden mb-6">
+    <table class="w-full text-sm">
+      <tbody>
+        ${rows.map(([k, v], i) => `
+        <tr class="${i % 2 ? 'bg-gray-50/60' : 'bg-white'}">
+          <td class="px-4 py-2.5 text-gray-500 w-40">${k}</td>
+          <td class="px-4 py-2.5 text-gray-900 font-medium tabular-nums">${v}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="rounded-xl border border-gray-200 p-4 md:p-5">
+    <div class="text-sm font-medium text-gray-700 mb-1">填满画面需要多远（水平方向）</div>
+    <div class="text-2xl font-semibold text-gray-900 tabular-nums">约 ${fx(fillD, 1)} m</div>
+    <p class="text-xs text-gray-500 mt-1">在 ${state.objW} m 宽的目标恰好填满画面时，约需站 ${fx(fillD, 1)} m 外。</p>
+  </div>
+  <p class="mt-3 text-xs text-gray-400">按无限远对焦、直线投影（rectilinear）估算；实际受镜头畸变、裁切模式影响，仅供参考。</p>`;
+}
+
+// ── 变体 B：视场示意优先 ────────────────────────────────────
+function viewB() {
+  const s = sensorById(state.sensor);
+  const c = calc(s, state.focal);
+  const covW = coverage(state.dist, state.focal, s.w);
+  const covH = coverage(state.dist, state.focal, s.h);
+  const fillD = fillDistance(state.objW, state.focal, s.w);
+
+  // 视场楔形：顶点在左、张开到右（示意图，不按比例）
+  const apexX = 44, apexY = 178, spanX = 560;
+  const half = Math.min(162, Math.tan((c.hfov / 2) / DEG) * spanX);
+  const endX = apexX + spanX;
+  const svg = `
+  <svg viewBox="0 0 640 356" class="w-full h-auto" role="img" aria-label="水平视场示意">
+    <rect x="0" y="0" width="640" height="356" fill="#f8fafc"/>
+    <line x1="${apexX}" y1="${apexY}" x2="${endX}" y2="${apexY}" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 5"/>
+    <polygon points="${apexX},${apexY} ${endX},${apexY - half} ${endX},${apexY + half}" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+    <rect x="${apexX - 6}" y="${apexY - 9}" width="12" height="18" rx="2" fill="#1e40af"/>
+    <text x="${apexX + 16}" y="${apexY + 24}" font-size="11" fill="#64748b">传感器</text>
+    <text x="${apexX + 100}" y="${apexY - 10}" font-size="13" fill="#1e40af" font-weight="600">水平视角 ${fx(c.hfov)}°</text>
+    <line x1="${endX}" y1="${apexY - half}" x2="${endX}" y2="${apexY + half}" stroke="#1e40af" stroke-width="2"/>
+    <text x="${endX - 6}" y="${apexY - half - 8}" font-size="12" fill="#334155" text-anchor="end">${state.dist} m 处宽 ${fx(covW, 1)} m</text>
+    <text x="${endX - 6}" y="${apexY + half + 16}" font-size="11" fill="#64748b" text-anchor="end">（示意图 · 不按比例）</text>
+  </svg>`;
+
+  const tile = (k, v) => `
+  <div class="rounded-xl border border-gray-200 p-4">
+    <div class="text-xs text-gray-500">${k}</div>
+    <div class="mt-1 text-2xl font-semibold text-gray-900 tabular-nums">${v}</div>
+  </div>`;
+
+  return `
+  <div class="rounded-xl border border-gray-200 overflow-hidden mb-6">${svg}</div>
+
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+    ${tile('等效焦距（全画幅）', fx(c.efl, 0) + ' mm')}
+    ${tile('水平视角', fx(c.hfov) + '°')}
+    ${tile('垂直视角', fx(c.vfov) + '°')}
+    ${tile('对角线视角', fx(c.dfov) + '°')}
+  </div>
+
+  <div class="rounded-xl border border-gray-200 p-4 md:p-5 mb-6">
+    <div class="text-sm font-medium text-gray-700 mb-2">传感器 <span class="text-xs font-normal text-gray-400">（14 条预设，点一下换）</span></div>
+    <div class="flex flex-wrap gap-1.5">
+      ${SENSORS.map(x => `<button type="button" data-sensor="${x.id}" class="min-h-[36px] px-3 rounded-full border text-xs ${x.id === s.id ? 'border-blue-700 bg-blue-700 text-white' : 'border-gray-200 text-gray-600 hover:border-blue-300'}">${x.name}</button>`).join('')}
+    </div>
+    <div class="mt-4 text-xs text-gray-500">当前：${s.name} · ${fx(s.w, 2)} × ${fx(s.h, 2)} mm · 裁切系数 ${fx(c.crop, 2)}×</div>
+  </div>
+
+  <div class="rounded-xl border border-gray-200 p-4 md:p-5">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <div class="flex items-center justify-between"><span class="text-sm font-medium text-gray-700">焦距</span><span class="text-sm tabular-nums text-gray-900">${state.focal} mm</span></div>
+        <input id="focalRange" type="range" min="8" max="600" step="1" value="${clamp(state.focal, 8, 600)}" class="mt-2 w-full">
+      </div>
+      <div>
+        <div class="flex items-center justify-between"><span class="text-sm font-medium text-gray-700">拍摄距离</span><span class="text-sm tabular-nums text-gray-900">${state.dist} m</span></div>
+        <input id="distRange" type="range" min="5" max="500" step="5" value="${clamp(state.dist, 5, 500)}" class="mt-2 w-full">
+      </div>
+    </div>
+    <div class="mt-4 text-sm text-gray-600">在 <b class="text-gray-900 tabular-nums">${state.dist} m</b> 处，画面可拍 <b class="text-gray-900 tabular-nums">${fx(covW, 1)} m 宽 × ${fx(covH, 1)} m 高</b>。</div>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-gray-600">
+      <label>想拍的目标宽（m）
+        <input id="objWInput" type="number" min="0.1" step="1" value="${state.objW}" class="inline-block w-24 h-9 ml-1 rounded-md border border-gray-300 px-2 text-gray-900">
+      </label>
+      <span>→ 填满需站 <b class="text-gray-900 tabular-nums">约 ${fx(fillD, 1)} m</b> 外</span>
+    </div>
+  </div>
+  <p class="mt-3 text-xs text-gray-400">按无限远对焦、直线投影（rectilinear）估算，仅供参考。</p>`;
+}
+
+// ── 变体 C：距离对照表 ──────────────────────────────────────
+function viewC() {
+  const s = sensorById(state.sensor);
+  const c = calc(s, state.focal);
+  const fillD = fillDistance(state.objW, state.focal, s.w);
+
+  const rows = DISTANCES.map(d => {
+    const w = coverage(d, state.focal, s.w);
+    const h = coverage(d, state.focal, s.h);
+    const ok = w >= state.objW;
+    const note = ok
+      ? `<span class="text-emerald-700">✓ 拍得下，余量 ${fx((w / state.objW - 1) * 100, 0)}%</span>`
+      : `<span class="text-amber-700">✗ 还差 ${fx(state.objW - w, 1)} m</span>`;
+    const hi = Math.abs(d - Math.round(fillD / 10) * 10) < 1e-9;
+    return `<tr class="${hi ? 'bg-blue-50/60' : ''}">
+      <td class="px-3 py-2 text-gray-900 font-medium tabular-nums">${d} m</td>
+      <td class="px-3 py-2 text-gray-900 tabular-nums">${fx(w, 1)} m</td>
+      <td class="px-3 py-2 text-gray-900 tabular-nums">${fx(h, 1)} m</td>
+      <td class="px-3 py-2 text-xs">${note}</td>
+    </tr>`;
+  }).join('');
+
+  return `
+  <div class="rounded-xl border border-gray-200 p-4 md:p-5 mb-6">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <label class="block"><span class="text-sm font-medium text-gray-700">传感器</span>
+        <select id="sensorSel" class="mt-1 w-full h-11 rounded-lg border border-gray-300 px-3 text-gray-900 bg-white">${sensorOptions(state.sensor)}</select></label>
+      <label class="block"><span class="text-sm font-medium text-gray-700">焦距（mm）</span>
+        <input id="focalInput" type="number" min="4" max="2000" step="1" value="${state.focal}" class="mt-1 w-full h-11 rounded-lg border border-gray-300 px-3 text-gray-900"></label>
+      <label class="block"><span class="text-sm font-medium text-gray-700">目标宽度（m）</span>
+        <input id="objWInput" type="number" min="0.1" step="1" value="${state.objW}" class="mt-1 w-full h-11 rounded-lg border border-gray-300 px-3 text-gray-900"></label>
+    </div>
+  </div>
+
+  <div class="rounded-xl bg-blue-50 border border-blue-100 p-4 mb-6">
+    <div class="text-xs text-blue-700 font-medium mb-1">想拍下 ${state.objW} m 宽的目标，要站多远？</div>
+    <div class="text-3xl font-semibold text-gray-900 tabular-nums">约 ${fx(fillD, 1)} m</div>
+    <div class="text-xs text-gray-500 mt-1">${s.name} · ${state.focal} mm · 等效 ${fx(c.efl, 0)} mm（${fx(c.crop, 2)}×）· 水平视角 ${fx(c.hfov)}°</div>
+  </div>
+
+  <div class="rounded-xl border border-gray-200 overflow-hidden">
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="bg-gray-50 text-left text-xs text-gray-500">
+          <th class="px-3 py-2 font-medium">距离</th>
+          <th class="px-3 py-2 font-medium">水平可拍宽</th>
+          <th class="px-3 py-2 font-medium">垂直可拍高</th>
+          <th class="px-3 py-2 font-medium">${state.objW} m 宽的目标</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">${rows}</tbody>
+    </table>
+  </div>
+  <p class="mt-3 text-xs text-gray-400">覆盖尺寸 = 距离 × 传感器边长 / 焦距；按直线投影估算，不含畸变与裁切模式影响。</p>`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 绑定事件 / 切换条 / 路由
+// ─────────────────────────────────────────────────────────────
+function bindTool() {
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+
+  on('sensorSel', 'change', e => { state.sensor = e.target.value; render(); });
+  on('focalInput', 'change', e => { state.focal = clamp(Math.round(Number(e.target.value) || 0), 4, 2000); render(); });
+  on('objWInput', 'change', e => { state.objW = Math.max(0.1, Number(e.target.value) || 0.1); render(); });
+  on('focalRange', 'change', e => { state.focal = clamp(Math.round(Number(e.target.value) || 50), 8, 600); render(); });
+  on('distRange', 'change', e => { state.dist = clamp(Math.round(Number(e.target.value) || 50), 5, 500); render(); });
+
+  app.querySelectorAll('[data-focal]').forEach(el =>
+    el.addEventListener('click', () => { state.focal = Number(el.getAttribute('data-focal')); render(); }));
+  app.querySelectorAll('[data-sensor]').forEach(el =>
+    el.addEventListener('click', () => { state.sensor = el.getAttribute('data-sensor'); render(); }));
+
+  on('back', 'click', goIndex);
+}
+
+const VARIANTS = {
+  A: { label: '表单 + 结果表', fn: viewA },
+  B: { label: '视场示意优先', fn: viewB },
+  C: { label: '距离对照表', fn: viewC },
+};
+const ORDER = ['A', 'B', 'C'];
+
+function renderTool() {
+  const v = VARIANTS[state.variant] || VARIANTS.A;
+  app.innerHTML = toolHead() + v.fn();
+  bindTool();
+}
+
+function renderSwitcher() {
+  const el = document.getElementById('switcher');
+  if (state.view !== 'tool') { el.innerHTML = ''; return; }
+  const i = ORDER.indexOf(state.variant);
+  const cur = VARIANTS[state.variant] || VARIANTS.A;
+  el.innerHTML = `
+  <div class="flex items-center gap-2 rounded-full bg-gray-900 text-white shadow-lg px-3 py-2 text-sm select-none">
+    <button id="prev" class="w-8 h-8 rounded-full hover:bg-white/10 text-lg leading-none" aria-label="上一个变体">←</button>
+    <span class="px-1 tabular-nums"><b>${state.variant}</b> · ${cur.label} <span class="text-white/40">(${i + 1}/3)</span></span>
+    <button id="next" class="w-8 h-8 rounded-full hover:bg-white/10 text-lg leading-none" aria-label="下一个变体">→</button>
+  </div>`;
+  document.getElementById('prev').onclick = () => cycle(-1);
+  document.getElementById('next').onclick = () => cycle(1);
+}
+
+function cycle(dir) {
+  let i = ORDER.indexOf(state.variant);
+  i = (i + dir + ORDER.length) % ORDER.length;
+  state.variant = ORDER[i];
+  syncUrl();
+  render();
+}
+
+function render() {
+  if (state.view === 'tool') renderTool(); else renderIndex();
+  renderSwitcher();
+}
+
+window.addEventListener('keydown', e => {
+  if (state.view !== 'tool') return;
+  const t = e.target;
+  const tag = (t && t.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); cycle(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); cycle(1); }
+});
+
+// 初始：读 ?tool=lens-fov&variant=A|B|C
+const qs = new URLSearchParams(location.search);
+const qv = (qs.get('variant') || '').toUpperCase();
+if (VARIANTS[qv]) state.variant = qv;
+if (qs.get('tool') === 'lens-fov') state.view = 'tool';
+
+render();
+</script>
+</body>
+</html>
