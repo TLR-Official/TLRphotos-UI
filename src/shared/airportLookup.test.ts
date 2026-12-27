@@ -28,6 +28,17 @@ describe('机场识别', () => {
     expect(match!.lon).toBeLessThan(115);
   });
 
+  it('V4.19.0：命中结果带 IANA 时区（供小工具 A 自动切时区）', async () => {
+    expect((await lookupAirport('SZX'))?.tz).toBe('Asia/Shanghai');
+    expect((await lookupAirport('PEK'))?.tz).toBe('Asia/Shanghai');
+    // CN 统一 Asia/Shanghai（不采用 OPTD 的 Asia/Urumqi）
+    expect((await lookupAirport('URC'))?.tz).toBe('Asia/Shanghai');
+    expect((await lookupAirport('HND'))?.tz).toBe('Asia/Tokyo');
+    expect((await lookupAirport('JFK'))?.tz).toBe('America/New_York');
+    expect((await lookupAirport('HKG'))?.tz).toBe('Asia/Hong_Kong');
+    expect((await lookupAirport('TPE'))?.tz).toBe('Asia/Taipei');
+  });
+
   it('代码大小写与首尾空白不敏感', async () => {
     const match = await lookupAirport('  szx ');
     expect(match?.iata).toBe('SZX');
@@ -68,6 +79,7 @@ describe('机场识别', () => {
         country: 'CN',
         lat: 22.6393,
         lon: 113.8107,
+        tz: 'Asia/Shanghai',
       }),
     ).toBe('深圳宝安国际机场（SZX）');
   });

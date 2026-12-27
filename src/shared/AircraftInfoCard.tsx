@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { lookupAircraft } from '../api/aircraft';
 import type { AircraftLookupResult } from '../api/aircraft';
+import { resolveRegistrationCountry } from './registrationPrefix';
 
 /** 注册号格式（与后端 REGISTRATION_PATTERN 一致） */
 const REGISTRATION_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
@@ -36,6 +37,13 @@ export function AircraftInfoCard({ registration, enabled = true, className = '',
 
   const normalized = registration.trim().toUpperCase();
   const isValid = REGISTRATION_PATTERN.test(normalized);
+  // V4.19.0 D2：本地前缀推断「注册地（按注册号前缀推断，仅供参考）」——不发请求、免登录可用
+  const inferred = isValid ? resolveRegistrationCountry(normalized) : null;
+  const inferredLine = inferred ? (
+    <p className={`mt-1 text-xs text-gray-600 ${className}`}>
+      注册地（按注册号前缀推断，仅供参考）：{inferred.nameZh}
+    </p>
+  ) : null;
 
   useEffect(() => {
     if (!enabled || !isValid) {
@@ -60,17 +68,28 @@ export function AircraftInfoCard({ registration, enabled = true, className = '',
     return () => clearTimeout(timer);
   }, [normalized, isValid, enabled, onHit]);
 
-  if (state.status === 'idle') return null;
+  if (state.status === 'idle') {
+    // 未登录（enabled=false）或输入防抖中：只给本地前缀推断（未登录也能看到）
+    return inferredLine;
+  }
 
   if (state.status === 'loading') {
-    return <p className={`mt-1 text-xs text-gray-500 ${className}`}>正在识别机型与航司…</p>;
+    return (
+      <>
+        <p className={`mt-1 text-xs text-gray-500 ${className}`}>正在识别机型与航司…</p>
+        {inferredLine}
+      </>
+    );
   }
 
   if (state.status === 'miss') {
     return (
-      <p className={`mt-1 text-xs text-gray-500 ${className}`}>
-        未收录该注册号，可继续手动填写；不影响提交。
-      </p>
+      <>
+        <p className={`mt-1 text-xs text-gray-500 ${className}`}>
+          未收录该注册号，可继续手动填写；不影响提交。
+        </p>
+        {inferredLine}
+      </>
     );
   }
 
@@ -83,6 +102,9 @@ export function AircraftInfoCard({ registration, enabled = true, className = '',
         {info.country && <span>注册地：{info.country}</span>}
       </div>
       <p className="mt-1 text-gray-400">信息来自第三方航空器数据库（{info.source || 'adsbdb'}），仅供参考</p>
+      {!info.country && inferred && (
+        <p className="mt-1 text-gray-500">注册地（按注册号前缀推断，仅供参考）：{inferred.nameZh}</p>
+      )}
     </div>
   );
 }

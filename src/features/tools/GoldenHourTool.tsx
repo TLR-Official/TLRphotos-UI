@@ -17,6 +17,8 @@ interface AirportOption {
   country: string;
   lat: number;
   lon: number;
+  /** IANA 时区名（V4.19.0 D1：选机场时自动切时区） */
+  tz: string;
 }
 
 interface Row {
@@ -94,6 +96,8 @@ export function GoldenHourTool() {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(localToday);
   const [tz, setTz] = useState(browserZone);
+  // V4.19.0 D1：选机场时自动切到该机场时区；用户手改过时区后（tzManual=true）不再被自动覆盖
+  const [tzManual, setTzManual] = useState(false);
   const [manual, setManual] = useState(false);
   const [manualLat, setManualLat] = useState('');
   const [manualLon, setManualLon] = useState('');
@@ -116,6 +120,7 @@ export function GoldenHourTool() {
           country: t[4],
           lat: t[5],
           lon: t[6],
+          tz: t[7],
         }));
         setAirports(list);
         const pek = list.find((a) => a.iata === 'PEK') ?? list[0];
@@ -275,6 +280,14 @@ export function GoldenHourTool() {
     setManual(false);
     setManualLat(String(a.lat));
     setManualLon(String(a.lon));
+    // V4.19.0 D1：选机场自动切时区；用户手改过时区后保留手改
+    if (!tzManual) setTz(a.tz);
+  };
+
+  /** 恢复自动时区（跟随机场） */
+  const resetAutoTz = () => {
+    setTzManual(false);
+    setTz(selected?.tz ?? browserZone());
   };
 
   const inputCls =
@@ -342,13 +355,30 @@ export function GoldenHourTool() {
         <div className="mt-4">
           <label className="block">
             <span className="text-sm font-medium text-gray-700">时区（结果按此时区显示）</span>
-            <select value={tz} onChange={(e) => setTz(e.target.value)} className={inputCls}>
+            <select
+              value={tz}
+              onChange={(e) => {
+                setTz(e.target.value);
+                setTzManual(true);
+              }}
+              className={inputCls}
+            >
               {tzOptions.map((z) => (
                 <option key={z} value={z}>
                   {z}
                 </option>
               ))}
             </select>
+            {tzManual ? (
+              <p className="mt-1 text-xs text-gray-500">
+                已手动指定时区（选机场不再自动切换）。
+                <button type="button" onClick={resetAutoTz} className="ml-1 text-blue-700 hover:underline">
+                  恢复自动（跟随机场）
+                </button>
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-gray-400">选机场时会自动切到该机场所在地时区；手动改过之后保留你的选择。</p>
+            )}
           </label>
         </div>
 

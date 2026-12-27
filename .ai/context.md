@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-27 13:31 | [release] 版本号升级至 V4.19.0-beta — 小工具箱二期四工具 + 全站航空数据源升级 | 全项目 |
+| 2026-12-27 13:31 | [feat] 小工具箱二期 + 全站数据源升级 (V4.19.0-beta) — **D1** airportData 1340 条补 IANA 时区（OPTD 1,329 + 11 国家默认；CN 统一 Asia/Shanghai；7→8 元组、AirportMatch.tz）+ GoldenHourTool 选机场自动切时区/手改保留/恢复自动；**D2** registrationPrefix.ts + registrationPrefixData.ts（marcaicart MIT 220 条/759 规则）→ AircraftInfoCard 未登录/未命中/失败时显示「注册地（按注册号前缀推断，仅供参考）」；**D3** data/airlineCodes.ts（OPTD 活跃 939 行、22 重码 IATA）；**U0** toolsRegistry 8 个 id、TOOLS 顺序 A→F→D→G→B→C→E→H、ToolsPage 副标题改、ToolPage 4 分支、ToolsPage.test 8 卡；**U1** lensFov.ts（14 传感器预设）+ LensFovTool（变体 A 表单+结果表）；**U2** exposure.ts（EV/EV100/Sunny16/ND/Brisk/手持）+ ExposureTool；**U3** codeLookup.ts + CodeLookupTool（机场 1340 + 航司 939 + 机型 31，重码多候选）+ data/aircraftTypes.ts；**U4** uploadCheck.ts + UploadCheckTool（50MB+格式硬约束、尺寸/比例/方向仅建议、HEIC 回退 exifr、不上传不发请求）+ 桌面/移动上传页「上传前自检」链接（不阻断）；新增 scripts/data/build-tools-data.mjs；测试 17 套件 118 用例、lint 0 error/27 warning、build 通过（ToolPage 76.53 kB / airportData 132.88 kB，主包 286.32 kB） | src/shared/*、src/features/tools/*、src/features/upload/*、scripts/data/* |
+
 | 2026-12-27 13:09 | [release] 版本号升级至 V4.18.1-beta — wayfinder 二期与数据源升级规划入档（docs-only，无代码变更） | 全项目 |
 | 2026-12-27 13:09 | [docs] wayfinder 规划入档：map #17 小工具箱二期 6/6 票关闭 —— B 镜头视场 / C 曝光速算 / E 代码速查 / H 上传前自检；优先级 B→C→E→H；八卡单网格 A→F→D→G→B→C→E→H（副标题改「给飞友、摄影者和上传用户用的几个小工具，选一个开始。」）；B 选变体 A「表单+结果表」（14 条传感器预设）；E = 机场 1340 + OPTD 航司 939 + 机型 31；H = 独立 /tools/upload-check + 上传页入口链接（不阻断）；实现拆分 U0–U4，发布待 V4.19.0-beta | GitHub #17（#18–#23） |
 | 2026-12-27 13:09 | [docs] wayfinder 规划入档：map #24 全站航空数据源升级 3/3 票关闭 —— D1 机场→IANA 时区（OPTD 覆盖 1,329/1,340 + 11 国家默认；GoldenHourTool 选机场自动切时区）；D2 注册号前缀→国家（marcaicart MIT 759 规则；AircraftInfoCard 按前缀推断）；D3 OPTD 活跃航司码表 939 行；D4 FAA ACD 388 可选；三期调研笔记 research/tools-phase3（5819af9）；实现拆分 D1–D4，发布待 V4.19.0-beta | GitHub #24（#25–#27） |

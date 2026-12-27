@@ -10,7 +10,7 @@ import { TOOLS } from './toolsRegistry';
 afterEach(cleanup);
 
 describe('工具箱首页 /tools', () => {
-  it('按 A → F → D → G 渲染四张卡片，D 带「需登录」角标', () => {
+  it('V4.19.0：按 A → F → D → G → B → C → E → H 渲染八张卡片，D 带「需登录」角标', () => {
     render(
       <MemoryRouter initialEntries={['/tools']}>
         <Routes>
@@ -19,13 +19,18 @@ describe('工具箱首页 /tools', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('小工具')).toBeTruthy();
+    expect(screen.getByText('给飞友、摄影者和上传用户用的几个小工具，选一个开始。')).toBeTruthy();
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(8);
     expect(buttons.map((b) => b.getAttribute('data-tool'))).toEqual([
       'golden-hour',
       'exif',
       'reg-lookup',
       'time-converter',
+      'lens-fov',
+      'exposure',
+      'code-lookup',
+      'upload-check',
     ]);
     for (const t of TOOLS) {
       expect(screen.getByText(t.name)).toBeTruthy();

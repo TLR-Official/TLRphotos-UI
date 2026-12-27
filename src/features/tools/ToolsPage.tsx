@@ -1,7 +1,7 @@
 /**
  * @file ToolsPage.tsx — 工具箱首页 /tools（V4.18.0）
  * @description
- *  变体 A 卡片网格（wayfinder #16/#11 定稿）：桌面 2×2、移动端单列。
+ *  变体 A 卡片网格（wayfinder #16/#11 定稿；V4.19.0 按 #19 扩为 8 张：桌面 2 列 × 4 行、移动端单列）。
  *  每张卡：字母方块 + 工具名 + 一句话 + 人群标签 + 「需登录」角标（仅 D）。
  *  匿名可访问；单独懒加载路由，不进首屏主包。
  */
@@ -16,7 +16,7 @@ export function ToolsPage() {
     <div className="min-h-screen bg-white">
       <div className="max-w-6xl mx-auto px-4 py-8">
         <h1 className="text-2xl font-bold text-gray-900">小工具</h1>
-        <p className="mt-1 text-sm text-gray-500">给飞友和摄影者用的几个小工具，选一个开始。</p>
+        <p className="mt-1 text-sm text-gray-500">给飞友、摄影者和上传用户用的几个小工具，选一个开始。</p>
 
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
           {TOOLS.map((tool) => (

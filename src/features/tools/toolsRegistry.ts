@@ -1,13 +1,21 @@
 /**
- * @file 小工具注册表（V4.18.0）
+ * @file 小工具注册表（V4.18.0；V4.19.0 扩到 8 个工具）
  * @description
  *  工具箱首页与 /tools/:toolId 路由共用的工具元数据。
- *  顺序即第一版优先级：A 黄金时刻 → F EXIF 查看器 → D 注册号速查 → G UTC↔本地时间换算（wayfinder #13）。
- *  延后的 B/C/E/H 不在此列 —— 首页不展示「敬请期待」占位。
+ *  顺序（V4.19.0，wayfinder #19 定稿）：A 黄金时刻 → F EXIF → D 注册号速查 → G UTC 换算 → B 镜头视场 → C 曝光速算 → E 代码速查 → H 上传前自检。
+ *  八张卡单网格（桌面 2 列 × 4 行、移动端单列）；只有 D 需要登录（login: true）。
  */
 
-/** 第一版四个工具的路由 id（即 /tools/:toolId 的 toolId） */
-export type ToolId = 'golden-hour' | 'exif' | 'reg-lookup' | 'time-converter';
+/** 8 个工具的路由 id（即 /tools/:toolId 的 toolId） */
+export type ToolId =
+  | 'golden-hour'
+  | 'exif'
+  | 'reg-lookup'
+  | 'time-converter'
+  | 'lens-fov'
+  | 'exposure'
+  | 'code-lookup'
+  | 'upload-check';
 
 /** 工具元数据（卡片与页面外壳共用） */
 export interface ToolMeta {
@@ -25,7 +33,7 @@ export interface ToolMeta {
   login: boolean;
 }
 
-/** 第一版工具清单，按优先级排序 */
+/** 全部 8 个工具（单网格，顺序即展示顺序） */
 export const TOOLS: readonly ToolMeta[] = [
   {
     id: 'golden-hour',
@@ -57,6 +65,38 @@ export const TOOLS: readonly ToolMeta[] = [
     name: 'UTC ↔ 本地时间换算',
     desc: '拍机日志与 ADS-B 的 UTC 时间，和本地时间互相换算。',
     audience: ['飞友'],
+    login: false,
+  },
+  {
+    id: 'lens-fov',
+    letter: 'B',
+    name: '镜头视场 / 拍摄距离换算',
+    desc: '选传感器与焦距，算等效焦距、视角，以及多远能拍满画面。',
+    audience: ['摄影者'],
+    login: false,
+  },
+  {
+    id: 'exposure',
+    letter: 'C',
+    name: '曝光 / 快门速算',
+    desc: 'EV、Sunny 16、ND 换算与冻结运动快门，快速估出曝光组合。',
+    audience: ['摄影者'],
+    login: false,
+  },
+  {
+    id: 'code-lookup',
+    letter: 'E',
+    name: '代码速查',
+    desc: '输入机场、航司或机型代码，速查对应的名称与信息。',
+    audience: ['飞友'],
+    login: false,
+  },
+  {
+    id: 'upload-check',
+    letter: 'H',
+    name: '上传前图片自检',
+    desc: '上传前对照规则自查：格式、大小、尺寸、比例与 EXIF 方向。',
+    audience: ['通用'],
     login: false,
   },
 ];

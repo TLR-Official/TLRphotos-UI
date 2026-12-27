@@ -554,6 +554,11 @@ export function UploadPage() {
                 <p className="text-xs text-gray-500">支持 JPG、PNG、WebP、HEIC，最大 50MB，每次仅上传一张</p>
               </div>
             </div>
+            {/* V4.19.0：上传前自检入口（仅链接，不阻断提交） */}
+            <p className="mt-3 text-center text-xs text-gray-500">
+              上传前想先检查一下？
+              <Link to="/tools/upload-check" className="ml-1 text-blue-700 hover:underline">用「上传前图片自检」</Link>
+            </p>
           </div>
         )}
 
