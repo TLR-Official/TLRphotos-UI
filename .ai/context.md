@@ -188,6 +188,9 @@ TLRphotos/
 
 ## Changelog
 
+| 2026-12-27 08:51 | [release] 版本号升级至 V4.18.0-beta — 小工具箱第一版 | 全项目 |
+| 2026-12-27 08:51 | [feat] 小工具箱第一版：/tools 首页 + A 黄金时刻 / F EXIF / D 注册号速查 / G 时区换算 (V4.18.0-beta) — 新增 src/features/tools/（toolsRegistry、ToolShell、ToolsPage、ToolPage、GoldenHourTool、solar、ExifTool、exifFormat、RegLookupTool、TimeConverterTool、tzConvert + 测试）；App.tsx 懒加载 /tools 与 /tools/:toolId；Header/Footer/ProfilePage 移动端三处入口；AuthPage 支持安全 ?redirect=；airportData.ts 1340 条补 lat/lon（OurAirports PD，AirportTuple 7 元组、AirportMatch 带坐标）；新增依赖 suncalc ^2.1.4。验证：前端 11 套件 77 用例、后端 36 套件 574 用例全绿，lint 0 error/27 warning，构建通过（ToolsPage 1.66 kB / ToolPage 22.35 kB / solar 6.97 kB / airportData 110 kB 独立 chunk） | src/features/tools/*、src/App.tsx、src/shared/Header.tsx、src/shared/Footer.tsx、src/features/profile/ProfilePage.tsx、src/features/auth/AuthPage.tsx、src/shared/airportData.ts、src/shared/airportLookup.ts、src/shared/airportLookup.test.ts、package.json、package-lock.json |
+
 | 2026-12-27 08:00 | [release] 版本号升级至 V4.17.17-beta — 仓库技能配置初始化 | 全项目 |
 | 2026-12-27 08:00 | [docs] setup-matt-pocock-skills：写入 docs/agents 三件套与 AGENTS.md Agent skills 块 (V4.17.17-beta) — issue-tracker.md（GitHub Issues）、triage-labels.md（默认五角色）、domain.md（multi-context，GLOSSARY-MAP.md/GLOSSARY.md 留待首次写词条时创建）；AGENTS.md 追加 ## Agent skills；仓库 Labels 补齐 needs-triage / needs-info / ready-for-agent / ready-for-human（wontfix、wayfinder:* 已有） | docs/agents/issue-tracker.md、docs/agents/triage-labels.md、docs/agents/domain.md、AGENTS.md |
 

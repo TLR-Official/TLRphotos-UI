@@ -21,6 +21,10 @@ export interface AirportMatch {
   city: string;
   /** 国家/地区代码（ISO 3166-1 alpha-2） */
   country: string;
+  /** 纬度（十进制度，北纬为正）— V4.18.0 起提供，供小工具 A 计算太阳位置 */
+  lat: number;
+  /** 经度（十进制度，东经为正）— V4.18.0 起提供 */
+  lon: number;
 }
 
 /** IATA 三字码（全大写字母） */
@@ -45,8 +49,8 @@ let airportIndexPromise: Promise<Map<string, AirportMatch>> | null = null;
 /** 由元组数据构建双键索引（IATA 与 ICAO 均可命中） */
 function buildIndex(records: readonly AirportTuple[]): Map<string, AirportMatch> {
   const index = new Map<string, AirportMatch>();
-  for (const [iata, icao, name, city, country] of records) {
-    const match: AirportMatch = { iata, icao, name, city, country };
+  for (const [iata, icao, name, city, country, lat, lon] of records) {
+    const match: AirportMatch = { iata, icao, name, city, country, lat, lon };
     if (iata) index.set(iata, match);
     if (icao) index.set(icao, match);
   }

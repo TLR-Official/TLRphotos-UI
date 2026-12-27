@@ -17,6 +17,17 @@ describe('机场识别', () => {
     expect(byIata?.country).toBe('CN');
   });
 
+  it('V4.18.0：命中结果带经纬度（供小工具 A 用）', async () => {
+    const match = await lookupAirport('SZX');
+    expect(typeof match?.lat).toBe('number');
+    expect(typeof match?.lon).toBe('number');
+    // 深圳宝安国际机场约 22.64N, 113.81E
+    expect(match!.lat).toBeGreaterThan(22);
+    expect(match!.lat).toBeLessThan(23);
+    expect(match!.lon).toBeGreaterThan(113);
+    expect(match!.lon).toBeLessThan(115);
+  });
+
   it('代码大小写与首尾空白不敏感', async () => {
     const match = await lookupAirport('  szx ');
     expect(match?.iata).toBe('SZX');
@@ -55,6 +66,8 @@ describe('机场识别', () => {
         name: '深圳宝安国际机场',
         city: 'Shenzhen',
         country: 'CN',
+        lat: 22.6393,
+        lon: 113.8107,
       }),
     ).toBe('深圳宝安国际机场（SZX）');
   });

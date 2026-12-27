@@ -151,6 +151,15 @@ export function Header() {
           <button
             onClick={(e) => {
               e.stopPropagation();
+              navigate('/tools');
+            }}
+            className="theme-text-transition text-slate-600 hover:text-slate-800 transition-colors"
+          >
+            工具
+          </button>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
               navigate('/about');
             }}
             className="theme-text-transition text-slate-600 hover:text-slate-800 transition-colors"

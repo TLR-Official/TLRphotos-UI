@@ -95,6 +95,17 @@ const NewThreadPage = lazy(() =>
 );
 
 /**
+ * 小工具箱（V4.18.0）：/tools 首页与 /tools/:toolId 单工具页各自懒加载。
+ * 工具页内含 suncalc / exifr 等较重的依赖，不进首屏主包。
+ */
+const ToolsPage = lazy(() =>
+  import('./features/tools/ToolsPage').then((m) => ({ default: m.ToolsPage })),
+);
+const ToolPage = lazy(() =>
+  import('./features/tools/ToolPage').then((m) => ({ default: m.ToolPage })),
+);
+
+/**
  * 应用根组件：嵌套全局 Provider
  * Provider 层级：ThemeProvider → UserProvider → PhotosProvider → AppContent
  */
@@ -194,6 +205,9 @@ function AppRouterContent() {
           <Route path="/news" element={<NewsListPage />} />
           <Route path="/news/:id" element={<NewsDetailPage />} />
           <Route path="/notifications" element={<NotificationPage />} />
+          {/* 小工具箱（V4.18.0）：匿名可浏览；D 注册号速查在页内提示登录 */}
+          <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/tools/:toolId" element={<ToolPage />} />
           <Route
             path="/admin/*"
             element={

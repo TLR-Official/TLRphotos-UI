@@ -6,12 +6,12 @@
  *  - 注册：邮箱 + 密码 + 确认密码 + 可选用户名 + 邮箱验证码（60s 倒计时）+ Turnstile，注册成功即登录。
  * Turnstile 令牌为一次性，发送验证码 / 提交表单分别消耗一枚，使用后立即 reset 重新挑战。
  */
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../../components/TurnstileWidget';
 import { useUser } from '../../shared/UserContext';
 import { HUMAN_VERIFICATION_ENABLED } from '../../shared/humanVerification';
 import { sendEmailCode, bindEmail, type LoginSuccessData } from '../../api/auth';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 /** 邮箱格式校验（与后端口径一致） */
 function isValidEmail(value: string): boolean {
@@ -79,13 +79,21 @@ export function AuthPage() {
 
   const { login, verifyLogin, register, isAuthenticated } = useUser();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // V4.18.0：支持 /auth?redirect=<站内路径>（小工具 D 注册号速查「未登录 → 去登录 → 登录后回原页」）。
+  // 只接受以单个 '/' 开头的站内相对路径；'//evil.com'、'http://…' 一律忽略，避免开放重定向。
+  const redirectTo = useMemo(() => {
+    const raw = new URLSearchParams(location.search).get('redirect') ?? '';
+    return /^\/(?!\/)/.test(raw) ? raw : '/';
+  }, [location.search]);
 
   // 已登录用户访问登录页时自动跳转首页
   useEffect(() => {
     if (isAuthenticated) {
-      navigate('/');
+      navigate(redirectTo);
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, redirectTo]);
 
   // 切换登录/注册模式时重置全部表单状态与人机验证（action 变化，旧令牌不再匹配）
   useEffect(() => {
@@ -291,7 +299,7 @@ export function AuthPage() {
       setIsLoading(true);
       try {
         await verifyLogin(loginTicket, otpCode);
-        navigate('/');
+        navigate(redirectTo);
       } catch (err) {
         setError(err instanceof Error ? err.message : '登录失败');
         if ((err as { code?: string })?.code === 'INVALID_TICKET') {
@@ -366,7 +374,7 @@ export function AuthPage() {
           HUMAN_VERIFICATION_ENABLED ? loginToken || undefined : undefined,
         );
         if (result.status === 'success') {
-          navigate('/');
+          navigate(redirectTo);
           return;
         }
         if (result.status === 'email_bind_required') {
@@ -428,7 +436,7 @@ export function AuthPage() {
         inviteCode.trim() || undefined,
       );
       // 注册成功即登录
-      navigate('/');
+      navigate(redirectTo);
     } catch (err) {
       setError(err instanceof Error ? err.message : '注册失败');
       setRegToken('');

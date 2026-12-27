@@ -24,6 +24,7 @@ export function Footer(): ReactNode {
               <Link to="/gallery" className="hover:text-blue-800 transition-colors">作品集</Link>
               <Link to="/forum" className="hover:text-blue-800 transition-colors">论坛</Link>
               <Link to="/upload" className="hover:text-blue-800 transition-colors">上传</Link>
+              <Link to="/tools" className="hover:text-blue-800 transition-colors">工具</Link>
             </nav>
           </div>
           <div>
